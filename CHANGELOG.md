@@ -2,7 +2,24 @@
 
 All notable changes to the **yt-dlp-gui** project and portable Windows builds are documented in this file.
 
-> **Build Versioning Policy**: Every new build outputs to its own versioned folders (e.g., `build_v1.2.0/`, `dist_v1.2.0/`, `build_v1.2.1/`, `dist_v1.2.1/`, `build_v1.2.2/`, `dist_v1.2.2/`, `build_v1.2.3/`, `dist_v1.2.3/`, `build_v1.2.4/`, `dist_v1.2.4/`, `build_v1.2.5/`, `dist_v1.2.5/`) so existing `build/` and `dist/` outputs are never overwritten.
+> **Build Versioning Policy**: Every new build outputs to its own versioned folders (e.g., `build_v1.2.0/`, `dist_v1.2.0/`, `build_v1.2.1/`, `dist_v1.2.1/`, `build_v1.2.2/`, `dist_v1.2.2/`, `build_v1.2.3/`, `dist_v1.2.3/`, `build_v1.2.4/`, `dist_v1.2.4/`, `build_v1.2.5/`, `dist_v1.2.5/`, `build_v1.3.0/`, `dist_v1.3.0/`) so existing `build/` and `dist/` outputs are never overwritten.
+
+---
+
+## [v1.3.0] - 2026-11-27
+
+### Added & Reworked
+- **Major UI/UX Rework (Light Arctic & Deep Navy Theme)**:
+  - Styled the entire app using `ttk.Style("clam")` with your custom palette: `#EBF0F6` (Arctic background), `#98CCD3` (Ice Teal accents), `#364E68` (Slate Navy primary controls), and `#132238` (Deep Midnight Navy header & verbose console).
+- **Streamlined Home Screen & Top Menu Bar**:
+  - Kept the front page clean with only essential controls: **Video / Playlist URL**, **Download Mode** + **Playlist** toggle, a compact **Active Settings** summary bar, primary action buttons (**Start Download**, **Cancel / Stop**, **Update yt-dlp**, **Update FFmpeg**), live **Progress Bar**, and the **Verbose Output Log**.
+  - Added a top **Menu Bar** (`File`, `Tools`, `Help`) with keyboard shortcuts (`Ctrl+,` for Settings, `F1` for Tutorial).
+- **Dedicated Tabbed `⚙ Settings` Window + `gui-settings.json` Persistence**:
+  - Moved technical controls (Output Folder, Subtitles, Thumbnails, Cookies Auth, Network/CDN Mitigation, Extra Custom CLI Syntax, Verbose `-v`, `yt-dlp.conf`, Diagnostics, Supported Sites) into a clean 3-tab modal (**Output & Media**, **Auth & Network**, **Advanced & Config**) with persistent `gui-settings.json` saving.
+- **Built-in `Update FFmpeg` Feature**:
+  - Added `↻ Update FFmpeg` to compare local `ffmpeg.exe -version` against `yt-dlp/FFmpeg-Builds` latest GitHub release (`ffmpeg-master-latest-win64-gpl.zip`), stream download progress, atomically update `ffmpeg.exe` & `ffprobe.exe` in `./ffmpeg/`, and preserve bundled QuickJS (`qjs.exe`).
+- **Dedicated `ℹ About` Page & GitHub Publication**:
+  - Added an **About** dialog crediting **@empathizer101** ([empathizer101/yt-dlp-gui](https://github.com/empathizer101/yt-dlp-gui)) and upstream dependencies (**yt-dlp**, **FFmpeg & yt-dlp/FFmpeg-Builds**, **QuickJS-NG**, **Python & Tkinter**, **PyInstaller**).
 
 ---
 

@@ -1,4 +1,5 @@
 import ctypes
+import json
 import os
 import queue
 import re
@@ -10,19 +11,40 @@ import tempfile
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
+import urllib.error
+import urllib.request
+import webbrowser
+import zipfile
 
 APP_NAME = "Video Downloader GUI"
-APP_VERSION = "1.2.5"
-APP_RELEASE_DATE = "2026-11-25"
+APP_VERSION = "1.3.0"
+APP_RELEASE_DATE = "2026-11-27"
+APP_AUTHOR = "empathizer101"
+APP_REPO_URL = "https://github.com/empathizer101/yt-dlp-gui"
 DEFAULT_DOWNLOAD_FOLDER_NAME = "yt-dlp-download"
+FFMPEG_RELEASES_API = "https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/latest"
+
+THEME = {
+    "bg_app": "#EBF0F6",
+    "bg_card": "#F5F8FC",
+    "bg_header": "#132238",
+    "accent": "#98CCD3",
+    "primary": "#364E68",
+    "primary_hover": "#132238",
+    "fg_dark": "#132238",
+    "fg_muted": "#364E68",
+    "fg_light": "#EBF0F6",
+    "console_bg": "#132238",
+    "console_fg": "#EBF0F6",
+}
 
 DEFAULT_CONF_CONTENT = """# ============================================================================
 # yt-dlp Custom Configuration File (yt-dlp.conf)
-# Managed by Video Downloader GUI (v1.2.5)
+# Managed by Video Downloader GUI (v1.3.0)
 # ============================================================================
 # Lines starting with # are comments. Add any custom yt-dlp CLI flags below
 # (one option per line). These options are applied whenever "Use yt-dlp.conf"
-# is enabled in the GUI.
+# is enabled in Settings -> Advanced & Config.
 #
 # Note: Output folder (-P) and filename template (-o) are controlled by the
 # GUI's Output Folder selector (default: ./yt-dlp-download). If you uncomment
@@ -51,44 +73,34 @@ DEFAULT_CONF_CONTENT = """# ====================================================
 
 FALLBACK_CHANGELOG = f"""# Changelog - {APP_NAME} (v{APP_VERSION})
 
+## [v1.3.0] - 2026-11-27
+- Major UI/UX Rework with custom Light Arctic & Deep Navy theme (#EBF0F6, #98CCD3, #364E68, #132238).
+- Streamlined Home screen: keeps only URL, Download Mode + Playlist toggle, Active Settings summary bar, action buttons, progress bar, and verbose console log up front.
+- Added Menu bar (File, Tools, Help) and a dedicated 3-tab Settings modal (Output & Media, Auth & Network, Advanced & Config) with persistent gui-settings.json storage.
+- Added built-in 'Update FFmpeg' button (checks yt-dlp/FFmpeg-Builds latest release, streams download with live progress, updates ffmpeg.exe & ffprobe.exe in ./ffmpeg/ while preserving QuickJS qjs.exe).
+- Added dedicated 'About' page crediting @empathizer101 and upstream dependencies (yt-dlp, FFmpeg, QuickJS-NG, Python/Tkinter, PyInstaller).
+- Published repository cleanly to GitHub (https://github.com/empathizer101/yt-dlp-gui).
+
 ## [v1.2.5] - 2026-11-25
-- Fixed multi-line yt-dlp ERROR capture (combining bare 'ERROR:' with the following '[download] Got error: ... Giving up after ...' line so error popups and CDN troubleshooting hints display properly).
-- Tightened YouTube HTTP chunking from 5M to 2M in Recommended mode and lowered Auto-HLS fallback trigger from 3 to 2 consecutive CDN timeouts for faster recovery.
+- Fixed multi-line yt-dlp ERROR capture and tightened YouTube HTTP chunking to 2M with 2-timeout Auto-HLS fallback.
 
 ## [v1.2.4] - 2026-11-25
-- Added 'Network / CDN' mitigation selector defaulting to 'Recommended (Force IPv4 + Chunked CDN)' (-4, 5M YouTube HTTP chunking, 4x concurrent fragments, socket timeout 20s, and exponential retry backoff) to prevent googlevideo.com IPv6/TVHTML5 Read timed out stalls.
-- Added 'YouTube Anti-Stall (IPv4 + HLS m3u8 + 4x Frag)' mode (--extractor-args youtube:player_client=default,-tv -S proto:m3u8) for bypassing direct HTTPS CDN throttling.
-- Added live 'Auto-Switch to HLS if CDN Times Out' recovery (automatically terminates stalled stream after 3 Read timed out stalls and retries via segmented HLS m3u8).
-- Added CDN timeout troubleshooting tips to error dialogs and HOW_TO_USE.txt.
+- Added Network / CDN mitigation selector (Recommended Force IPv4 + Chunked CDN, YouTube Anti-Stall HLS) and live Auto-Switch to HLS fallback.
 
 ## [v1.2.3] - 2026-11-24
-- Added standalone HOW_TO_USE.txt tutorial & recipe manual alongside the portable app (WinRAR-style Notepad-friendly guide).
-- Added in-app '📖 Tutorial' button and F1 keyboard shortcut to read the guide or open HOW_TO_USE.txt in Notepad.
-- Bundled HOW_TO_USE.txt inside yt-dlp-gui.exe so the built-in tutorial always works standalone.
+- Added standalone HOW_TO_USE.txt manual and in-app Tutorial viewer (F1).
 
 ## [v1.2.2] - 2026-11-24
-- Updated bundled yt-dlp.exe from 2026.08.19 to stable@2026.11.23 (includes reworked Twitter broadcast extraction #18111, twitter:spaces fix #17962, twitter:event extractor, and brotli/curl-cffi upgrades).
-- Added built-in 'Cookies (Auth)' selector (None, Chrome/Edge/Firefox/Brave/Opera/Vivaldi, or Netscape cookies.txt file picker) for Twitter/X (x.com / twitter.com), Bilibili, and login-gated videos.
-- Added 'Filter: Twitter / X' quick filter button in the Supported Sites explorer.
-- Added smart Twitter/X authentication and Windows Chrome cookie-lock troubleshooting hints in error dialogs.
+- Updated yt-dlp.exe to stable@2026.11.23 and added built-in Cookies (Auth) selector for Twitter/X and Bilibili.
 
 ## [v1.2.1] - 2026-10-21
-- Fixed horizontal text clipping/overflow on 'Save Thumbnail File (.png)' and the 'Tip: Type any extra flags...' label by splitting Subtitles and Thumbnails into dedicated rows, moving the Custom Syntax tip to a responsive wrapping row below the syntax input, and enforcing proper right-first button packing and dynamic minimum window sizing.
+- Fixed horizontal text clipping and enforced dynamic responsive minimum window sizing.
 
 ## [v1.2.0] - 2026-10-21
-- Added 4K (2160p) and 2K (1440p) video download presets (MP4 and MKV).
-- Added Thumbnail options: Embed Thumbnail (--embed-thumbnail) and Save Thumbnail File (--write-thumbnail) into the same folder as the video.
-- Added Subtitle options: Embed Subtitles (--embed-subs, checked by default & toggleable anytime), Save Subtitle File (--write-subs), Auto-Subs Fallback (--write-auto-subs), and Subtitle Languages (defaults to English: en.*,en).
-- Added Audio-Only / Music modes: MP3 Best Quality (320k / VBR 0), M4A/AAC Best, FLAC Lossless, WAV, and Original Audio Stream.
-- Added full Playlist download support for both Video (4K/2K/1080p/720p/MP4) and Audio-Only (MP3/M4A) plus a universal "Download Entire Playlist" toggle.
-- Added "Supported Sites" explorer (1,744+ extractors including Bilibili/Bstation, YouTube, TikTok, Twitch, Twitter/X, SoundCloud, etc.).
-- Applied custom logo from /assets to window icon, taskbar, header banner, and compiled EXE.
-- Added always-visible "Custom yt-dlp Syntax / Extra Flags" field and "Custom / Direct CLI Command" mode.
-- Added smart Self-Diagnostic system (runs at launch + on-demand button) differentiating Fatal Errors, Simple Errors, and Warnings.
+- Added 2K/4K presets, thumbnail/subtitle controls, audio-only music modes, playlists, custom logo, custom syntax field, and self-diagnostics.
 
 ## [v1.1.0] - 2026-10-21
-- Updated yt-dlp.exe to stable@2026.08.19 and bundled QuickJS-NG (qjs.exe v0.17.0) alongside FFmpeg & FFprobe.
-- Added real-time progress bar, verbose (-v) output, error handling, yt-dlp.conf manager, and yt-dlp-download folder selector.
+- Bundled QuickJS-NG, added progress bar, verbose (-v) output, error popups, yt-dlp.conf manager, and yt-dlp-download folder.
 
 ## [v1.0.0] - 2026-02-02
 - Initial release of Video Downloader GUI wrapper for yt-dlp.exe.
@@ -101,21 +113,22 @@ FALLBACK_TUTORIAL = f"""========================================================
 QUICK START (4 STEPS)
   1. Paste a video or playlist link into "Video / Playlist URL".
   2. Pick a format in "Download Mode" (e.g. Video MP4, 4K, 2K, Audio MP3, Playlist).
-  3. Click [▶ Start Download / Execute] and monitor the progress bar & log.
+  3. Click [▶ Start Download] and monitor the progress bar & verbose log.
   4. Click [Open Folder] to open yt-dlp-download\\ and view your saved media.
 
-COMMON RECIPES
-  * 2K / 4K Video       : Choose "Video 4K / 2160p (MP4)" or "Video 2K / 1440p (MP4)".
-  * Music / Audio Only  : Choose "Audio Only - MP3 (Best Quality 320k / VBR 0)" or FLAC/M4A.
-  * Full Playlists      : Pick any "Playlist - ..." preset or check "Download Entire Playlist".
-  * Subtitles & Covers  : Toggle "Embed Subtitles" (default English: en.*,en),
-                          "Save Subtitle File (.srt)", or "Save Thumbnail File (.png)".
-  * Twitter / X & Login : Use "Cookies (Auth)" -> pick Firefox/Chrome/Edge or cookies.txt.
-                          (If Chrome/Edge locks cookies on Windows, close browser or use Firefox.)
-  * Custom yt-dlp Flags : Type extra flags in "Custom yt-dlp Syntax" (e.g. --playlist-items 1-5)
-                          or switch mode to "Custom / Direct CLI Command".
-  * Slow / Timed Out YT : Keep "Network / CDN" on Recommended (IPv4 + Chunked) or switch to YouTube Anti-Stall HLS.
-  * Shortcut            : Press F1 anytime to open this tutorial window.
+STREAMLINED SETTINGS (⚙ Settings or Ctrl+,)
+  * Output & Media   : Change Output Folder, Subtitles (default English en.*,en),
+                       and Thumbnails (Embed or Save .png file).
+  * Auth & Network   : Select Browser/File Cookies for Twitter/X & Bilibili, or
+                       switch Network / CDN mitigation (IPv4+2M Chunk / Anti-Stall HLS).
+  * Advanced & Config: Add extra CLI flags, toggle Verbose (-v), edit yt-dlp.conf,
+                       or launch Self-Diagnostic / Supported Sites Explorer.
+
+UPDATING ENGINES
+  * [↻ Update yt-dlp] : Updates yt-dlp.exe persistently next to the app.
+  * [↻ Update FFmpeg] : Downloads the latest win64-gpl FFmpeg & FFprobe builds
+                        from yt-dlp/FFmpeg-Builds while keeping QuickJS intact.
+  * Shortcut          : Press F1 for Tutorial, Ctrl+, for Settings.
 """
 
 
@@ -124,7 +137,9 @@ def setup_windows_environment():
     if sys.platform != "win32":
         return
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"Yehezru.YtDlpGui.Portable.{APP_VERSION}")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            f"Empathizer101.YtDlpGui.Portable.{APP_VERSION}"
+        )
     except Exception:
         pass
     try:
@@ -167,16 +182,17 @@ class DownloaderApp:
     def __init__(self, root):
         self.root = root
         self.root.title(f"{APP_NAME} v{APP_VERSION} (Portable)")
-        self.root.geometry("940x785")
-        self.root.minsize(800, 650)
+        self.root.geometry("920x700")
+        self.root.minsize(780, 580)
 
         self.app_dir = get_app_dir()
         self.default_download_dir = os.path.join(self.app_dir, DEFAULT_DOWNLOAD_FOLDER_NAME)
         self.conf_path = os.path.join(self.app_dir, "yt-dlp.conf")
+        self.settings_path = os.path.join(self.app_dir, "gui-settings.json")
 
         # Keep references to PhotoImage objects to prevent garbage collection
-        self.logo_photo = None
         self.header_logo_photo = None
+        self.about_logo_photo = None
         self.apply_window_icon()
 
         # Thread-safe communication queue and active process tracking
@@ -185,7 +201,7 @@ class DownloaderApp:
         self.is_running = False
         self.cancel_requested = False
 
-        # Download mode presets (Video 4K/2K/1080p..360p, Audio-Only MP3/M4A/FLAC/WAV, Playlists, Custom Command)
+        # Download mode presets
         self.download_options = {
             "Video MP4 (Compatible H.264/AAC - Recommended)": {
                 "args": ["-t", "mp4"],
@@ -309,17 +325,268 @@ class DownloaderApp:
             },
         }
 
-        # Initialize default download folder, config file, and dependency detection
+        # Load persistent GUI settings before building UI variables
+        saved = self.load_settings()
+        self.output_dir_var = tk.StringVar(value=saved["output_dir"])
+        self.embed_subs_var = tk.BooleanVar(value=saved["embed_subs"])
+        self.write_subs_var = tk.BooleanVar(value=saved["write_subs"])
+        self.auto_subs_var = tk.BooleanVar(value=saved["auto_subs"])
+        self.sub_langs_var = tk.StringVar(value=saved["sub_langs"])
+        self.embed_thumb_var = tk.BooleanVar(value=saved["embed_thumb"])
+        self.write_thumb_var = tk.BooleanVar(value=saved["write_thumb"])
+        self.cookies_mode_var = tk.StringVar(value=saved["cookies_mode"])
+        self.cookies_file_var = tk.StringVar(value=saved["cookies_file"])
+        self.net_mode_var = tk.StringVar(value=saved["net_mode"])
+        self.auto_fallback_var = tk.BooleanVar(value=saved["auto_fallback"])
+        self.custom_syntax_var = tk.StringVar(value=saved["custom_syntax"])
+        self.verbose_var = tk.BooleanVar(value=saved["verbose"])
+        self.use_conf_var = tk.BooleanVar(value=saved["use_conf"])
+        self.ffmpeg_release_tag = saved["ffmpeg_release_tag"]
+
+        # References for optional modal widgets (created when Settings dialog is open)
+        self.cookies_file_entry = None
+        self.btn_browse_cookies = None
+
+        # Initialize folders, config file, theme, menu bar, and widgets
         self.ensure_default_download_dir()
         self.init_config_file()
         self.detect_dependencies()
-
-        # Build UI, run launch self-diagnostics, and start queue polling
+        self.configure_styles()
+        self.create_menu_bar()
         self.create_widgets()
+
         self.root.bind("<F1>", lambda e: self.show_tutorial_dialog())
+        self.root.bind("<Control-comma>", lambda e: self.open_settings_dialog())
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(50, self.process_queue)
         self.root.after(150, lambda: self.run_self_diagnostics(startup=True))
+
+    def get_default_settings(self):
+        return {
+            "output_dir": self.default_download_dir,
+            "embed_subs": True,
+            "write_subs": False,
+            "auto_subs": False,
+            "sub_langs": "en.*,en",
+            "embed_thumb": True,
+            "write_thumb": False,
+            "cookies_mode": "None",
+            "cookies_file": "",
+            "net_mode": "Recommended (Force IPv4 + Chunked CDN)",
+            "auto_fallback": True,
+            "custom_syntax": "",
+            "verbose": True,
+            "use_conf": True,
+            "ffmpeg_release_tag": "",
+        }
+
+    def load_settings(self):
+        """Load persistent GUI preferences from gui-settings.json, falling back safely to defaults."""
+        defaults = self.get_default_settings()
+        if not os.path.isfile(self.settings_path):
+            return defaults
+        try:
+            with open(self.settings_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return defaults
+            merged = dict(defaults)
+            for key, default_val in defaults.items():
+                if key in data:
+                    val = data[key]
+                    if key == "output_dir":
+                        merged[key] = str(val).strip() or self.default_download_dir
+                    elif isinstance(default_val, bool):
+                        merged[key] = bool(val)
+                    else:
+                        merged[key] = str(val)
+            return merged
+        except Exception:
+            return defaults
+
+    def save_settings(self):
+        """Persist current GUI preferences to gui-settings.json."""
+        payload = {
+            "output_dir": self.output_dir_var.get().strip() or self.default_download_dir,
+            "embed_subs": bool(self.embed_subs_var.get()),
+            "write_subs": bool(self.write_subs_var.get()),
+            "auto_subs": bool(self.auto_subs_var.get()),
+            "sub_langs": self.sub_langs_var.get().strip() or "en.*,en",
+            "embed_thumb": bool(self.embed_thumb_var.get()),
+            "write_thumb": bool(self.write_thumb_var.get()),
+            "cookies_mode": self.cookies_mode_var.get(),
+            "cookies_file": self.cookies_file_var.get().strip(),
+            "net_mode": self.net_mode_var.get(),
+            "auto_fallback": bool(self.auto_fallback_var.get()),
+            "custom_syntax": self.custom_syntax_var.get().strip(),
+            "verbose": bool(self.verbose_var.get()),
+            "use_conf": bool(self.use_conf_var.get()),
+            "ffmpeg_release_tag": self.ffmpeg_release_tag,
+        }
+        try:
+            with open(self.settings_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+        except Exception:
+            pass
+
+    def configure_styles(self):
+        """Apply the Light Arctic + Deep Navy ttk theme (#EBF0F6, #98CCD3, #364E68, #132238)."""
+        self.root.configure(bg=THEME["bg_app"])
+        self.root.option_add("*Menu.background", THEME["bg_card"])
+        self.root.option_add("*Menu.foreground", THEME["fg_dark"])
+        self.root.option_add("*Menu.activeBackground", THEME["primary"])
+        self.root.option_add("*Menu.activeForeground", THEME["fg_light"])
+
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except Exception:
+            pass
+
+        style.configure("TFrame", background=THEME["bg_app"])
+        style.configure(
+            "Card.TFrame",
+            background=THEME["bg_card"],
+            borderwidth=1,
+            relief="solid",
+            bordercolor=THEME["accent"],
+        )
+        style.configure("CardInner.TFrame", background=THEME["bg_card"])
+        style.configure("Card.TLabel", background=THEME["bg_card"], foreground=THEME["fg_dark"])
+        style.configure("CardMuted.TLabel", background=THEME["bg_card"], foreground=THEME["fg_muted"])
+        style.configure("Card.TCheckbutton", background=THEME["bg_card"], foreground=THEME["fg_dark"])
+        style.map("Card.TCheckbutton", background=[("active", THEME["bg_card"])])
+
+        style.configure("TLabel", background=THEME["bg_app"], foreground=THEME["fg_dark"])
+        style.configure(
+            "TLabelframe",
+            background=THEME["bg_app"],
+            bordercolor=THEME["accent"],
+            lightcolor=THEME["accent"],
+            darkcolor=THEME["primary"],
+        )
+        style.configure(
+            "TLabelframe.Label",
+            background=THEME["bg_app"],
+            foreground=THEME["fg_dark"],
+            font=("Segoe UI", 9, "bold"),
+        )
+
+        # Top Header Styles (#132238 + #98CCD3 + #EBF0F6)
+        style.configure("Header.TFrame", background=THEME["bg_header"])
+        style.configure("HeaderTitle.TLabel", background=THEME["bg_header"], foreground=THEME["fg_light"])
+        style.configure("HeaderSub.TLabel", background=THEME["bg_header"], foreground=THEME["accent"])
+
+        # Button Styles
+        style.configure(
+            "TButton",
+            background="#DCE5F0",
+            foreground=THEME["fg_dark"],
+            bordercolor=THEME["primary"],
+            padding=(8, 4),
+            font=("Segoe UI", 9),
+        )
+        style.map(
+            "TButton",
+            background=[("active", THEME["accent"]), ("disabled", "#D8DFE8")],
+            foreground=[("disabled", "#7C8B9B")],
+        )
+
+        style.configure(
+            "Primary.TButton",
+            background=THEME["primary"],
+            foreground=THEME["fg_light"],
+            bordercolor=THEME["primary"],
+            padding=(10, 6),
+            font=("Segoe UI", 9, "bold"),
+        )
+        style.map(
+            "Primary.TButton",
+            background=[("active", THEME["primary_hover"]), ("disabled", "#9AAAB9")],
+            foreground=[("active", THEME["fg_light"]), ("disabled", "#EBF0F6")],
+        )
+
+        style.configure(
+            "Accent.TButton",
+            background=THEME["accent"],
+            foreground=THEME["fg_dark"],
+            bordercolor=THEME["primary"],
+            padding=(10, 6),
+            font=("Segoe UI", 9, "bold"),
+        )
+        style.map(
+            "Accent.TButton",
+            background=[("active", THEME["primary"]), ("disabled", "#C9DCE0")],
+            foreground=[("active", THEME["fg_light"]), ("disabled", "#5E7287")],
+        )
+
+        style.configure(
+            "Header.TButton",
+            background=THEME["primary"],
+            foreground=THEME["fg_light"],
+            bordercolor=THEME["accent"],
+            padding=(10, 5),
+            font=("Segoe UI", 9, "bold"),
+        )
+        style.map(
+            "Header.TButton",
+            background=[("active", THEME["accent"])],
+            foreground=[("active", THEME["fg_dark"])],
+        )
+
+        style.configure(
+            "Danger.TButton",
+            background="#B83B3B",
+            foreground=THEME["fg_light"],
+            bordercolor="#8F2626",
+            padding=(10, 6),
+            font=("Segoe UI", 9, "bold"),
+        )
+        style.map(
+            "Danger.TButton",
+            background=[("active", "#8F2626"), ("disabled", "#C5CCD4")],
+            foreground=[("active", THEME["fg_light"]), ("disabled", "#F5F8FC")],
+        )
+
+        style.configure("TCheckbutton", background=THEME["bg_app"], foreground=THEME["fg_dark"])
+        style.map("TCheckbutton", background=[("active", THEME["bg_app"])])
+
+        style.configure(
+            "TEntry",
+            fieldbackground="#FFFFFF",
+            foreground=THEME["fg_dark"],
+            bordercolor=THEME["primary"],
+        )
+        style.configure(
+            "TCombobox",
+            fieldbackground="#FFFFFF",
+            foreground=THEME["fg_dark"],
+            bordercolor=THEME["primary"],
+            arrowcolor=THEME["fg_dark"],
+        )
+
+        style.configure(
+            "Horizontal.TProgressbar",
+            troughcolor=THEME["bg_card"],
+            background=THEME["primary"],
+            bordercolor=THEME["accent"],
+            lightcolor=THEME["accent"],
+            darkcolor=THEME["primary"],
+        )
+
+        style.configure("TNotebook", background=THEME["bg_app"], tabmargins=[4, 4, 2, 0])
+        style.configure(
+            "TNotebook.Tab",
+            background="#D6E1EE",
+            foreground=THEME["fg_dark"],
+            padding=[12, 6],
+            font=("Segoe UI", 9, "bold"),
+        )
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", THEME["primary"]), ("active", THEME["accent"])],
+            foreground=[("selected", THEME["fg_light"]), ("active", THEME["fg_dark"])],
+        )
 
     def apply_window_icon(self):
         """Apply custom icon from assets/yt-dlp-gui-logo.ico and .png to root and child dialogs."""
@@ -339,7 +606,6 @@ class DownloaderApp:
                 self.root.iconphoto(True, self.header_logo_photo)
             elif os.path.isfile(png_path):
                 full_photo = tk.PhotoImage(file=png_path)
-                # Downsample large PNG for header if header PNG is absent
                 scale = max(1, full_photo.width() // 40)
                 self.header_logo_photo = full_photo.subsample(scale, scale)
                 self.root.iconphoto(True, self.header_logo_photo)
@@ -395,10 +661,11 @@ class DownloaderApp:
             else:
                 self.ffmpeg_arg = []
 
-        # Detect JS Runtime for yt-dlp-ejs (bundled qjs.exe first, then deno/node on PATH)
+        # Detect JS Runtime for yt-dlp-ejs (always check bundled _MEIPASS/ffmpeg/qjs.exe as fallback)
         self.js_runtime_arg = []
         self.js_runtime_label = "Missing"
         bundled_qjs = os.path.join(self.ffmpeg_dir, "qjs.exe")
+        meipass_qjs = os.path.join(get_bundled_dir(), "ffmpeg", "qjs.exe")
         local_qjs = get_resource_path("qjs.exe")
         local_deno = get_resource_path("deno.exe")
 
@@ -408,6 +675,9 @@ class DownloaderApp:
         elif os.path.isfile(local_qjs):
             self.js_runtime_arg = ["--js-runtimes", f"quickjs:{local_qjs}"]
             self.js_runtime_label = "QuickJS (Local)"
+        elif os.path.isfile(meipass_qjs):
+            self.js_runtime_arg = ["--js-runtimes", f"quickjs:{meipass_qjs}"]
+            self.js_runtime_label = "QuickJS (Bundled)"
         elif os.path.isfile(local_deno):
             self.js_runtime_arg = ["--js-runtimes", f"deno:{local_deno}"]
             self.js_runtime_label = "Deno (Local)"
@@ -421,50 +691,81 @@ class DownloaderApp:
             self.js_runtime_arg = ["--js-runtimes", "node"]
             self.js_runtime_label = "Node.js (PATH)"
 
+    def create_menu_bar(self):
+        """Create top application menu bar for File, Tools, and Help actions."""
+        menubar = tk.Menu(self.root)
+
+        file_menu = tk.Menu(menubar, tearoff=0)
+        file_menu.add_command(label="Open Download Folder", command=self.open_output_dir)
+        file_menu.add_command(label="Change Output Folder...", command=lambda: self.browse_output_dir(save=True))
+        file_menu.add_separator()
+        file_menu.add_command(label="Edit yt-dlp.conf...", command=self.open_config_editor)
+        file_menu.add_command(label="Settings...", accelerator="Ctrl+,", command=self.open_settings_dialog)
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", command=self.on_close)
+        menubar.add_cascade(label="File", menu=file_menu)
+
+        tools_menu = tk.Menu(menubar, tearoff=0)
+        tools_menu.add_command(label="Update yt-dlp", command=self.start_update)
+        tools_menu.add_command(label="Update FFmpeg", command=self.start_ffmpeg_update)
+        tools_menu.add_separator()
+        tools_menu.add_command(label="Run Self-Diagnostic", command=lambda: self.run_self_diagnostics(startup=False))
+        tools_menu.add_command(label="Supported Sites Explorer (1,740+)", command=self.show_supported_sites_dialog)
+        menubar.add_cascade(label="Tools", menu=tools_menu)
+
+        help_menu = tk.Menu(menubar, tearoff=0)
+        help_menu.add_command(label="Quick Start & Tutorial", accelerator="F1", command=self.show_tutorial_dialog)
+        help_menu.add_command(label="Changelog", command=self.show_changelog_dialog)
+        help_menu.add_separator()
+        help_menu.add_command(label=f"About {APP_NAME}", command=self.show_about_dialog)
+        menubar.add_cascade(label="Help", menu=help_menu)
+
+        self.root.config(menu=menubar)
+        self.menubar = menubar
+
     def create_widgets(self):
-        # 1. Top Header Banner with Logo, Dependency Status, Self-Diagnostic, Supported Sites, and Changelog
-        top_frame = ttk.Frame(self.root, padding=(10, 6))
+        """Build the streamlined Arctic & Deep Navy Home screen."""
+        # 1. Deep Midnight Navy Top Banner (#132238)
+        top_frame = ttk.Frame(self.root, style="Header.TFrame", padding=(14, 10))
         top_frame.pack(fill=tk.X)
 
         if self.header_logo_photo is not None:
-            logo_lbl = ttk.Label(top_frame, image=self.header_logo_photo)
-            logo_lbl.pack(side=tk.LEFT, padx=(0, 10))
+            logo_lbl = ttk.Label(top_frame, image=self.header_logo_photo, style="HeaderTitle.TLabel")
+            logo_lbl.pack(side=tk.LEFT, padx=(0, 12))
 
-        # Pack right-side buttons BEFORE expanding title_subframe so buttons are never clipped
-        top_btns = ttk.Frame(top_frame)
-        top_btns.pack(side=tk.RIGHT, padx=(8, 0))
+        # Pack right-side navigation buttons first so they never clip
+        top_btns = ttk.Frame(top_frame, style="Header.TFrame")
+        top_btns.pack(side=tk.RIGHT, padx=(10, 0))
+
+        ttk.Button(
+            top_btns,
+            text="⚙ Settings",
+            style="Header.TButton",
+            command=self.open_settings_dialog
+        ).pack(side=tk.LEFT, padx=3)
 
         ttk.Button(
             top_btns,
             text="📖 Tutorial",
+            style="Header.TButton",
             command=self.show_tutorial_dialog
         ).pack(side=tk.LEFT, padx=3)
 
         ttk.Button(
             top_btns,
-            text="🩺 Diagnostic",
-            command=lambda: self.run_self_diagnostics(startup=False)
-        ).pack(side=tk.LEFT, padx=3)
-
-        ttk.Button(
-            top_btns,
-            text="🌐 Sites",
-            command=self.show_supported_sites_dialog
-        ).pack(side=tk.LEFT, padx=3)
-
-        ttk.Button(
-            top_btns,
-            text="📋 Changelog",
-            command=self.show_changelog_dialog
+            text="ℹ About",
+            style="Header.TButton",
+            command=self.show_about_dialog
         ).pack(side=tk.LEFT, padx=(3, 0))
 
-        title_subframe = ttk.Frame(top_frame)
+        title_subframe = ttk.Frame(top_frame, style="Header.TFrame")
         title_subframe.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         ttk.Label(
             title_subframe,
-            text=f"{APP_NAME} v{APP_VERSION} — Portable Edition",
-            font=("Segoe UI", 11, "bold")
+            text=f"{APP_NAME} v{APP_VERSION}",
+            style="HeaderTitle.TLabel",
+            font=("Segoe UI", 12, "bold")
         ).pack(anchor="w")
 
         self.dep_status_var = tk.StringVar()
@@ -472,23 +773,33 @@ class DownloaderApp:
         self.dep_status_lbl = ttk.Label(
             title_subframe,
             textvariable=self.dep_status_var,
+            style="HeaderSub.TLabel",
             font=("Segoe UI", 8),
             justify=tk.LEFT
         )
         self.dep_status_lbl.pack(anchor="w", fill=tk.X)
         title_subframe.bind(
             "<Configure>",
-            lambda e: self.dep_status_lbl.config(wraplength=max(250, e.width - 10))
+            lambda e: self.dep_status_lbl.config(wraplength=max(260, e.width - 10))
         )
 
-        # 2. Main Configuration Frame
-        input_frame = ttk.LabelFrame(self.root, text="Download Configuration", padding=(10, 6))
-        input_frame.pack(fill=tk.X, padx=10, pady=3)
+        # Thin Arctic Accent Divider Bar (#98CCD3)
+        tk.Frame(self.root, bg=THEME["accent"], height=3).pack(fill=tk.X)
 
-        # Row 0: URL Input (pack right-side buttons first so they stay fixed and never overflow)
-        ttk.Label(input_frame, text="Video / Playlist URL:").grid(row=0, column=0, sticky="w", padx=5, pady=3)
-        url_subframe = ttk.Frame(input_frame)
-        url_subframe.grid(row=0, column=1, sticky="ew", padx=5, pady=3)
+        # 2. Clean Download Card (Only Essential Front-Page Controls)
+        card_frame = ttk.Frame(self.root, style="Card.TFrame", padding=(14, 10))
+        card_frame.pack(fill=tk.X, padx=12, pady=(10, 6))
+
+        # Row 0: URL Input
+        ttk.Label(
+            card_frame,
+            text="Video / Playlist URL:",
+            style="Card.TLabel",
+            font=("Segoe UI", 9, "bold")
+        ).grid(row=0, column=0, sticky="w", padx=(0, 8), pady=4)
+
+        url_subframe = ttk.Frame(card_frame, style="CardInner.TFrame")
+        url_subframe.grid(row=0, column=1, sticky="ew", pady=4)
 
         ttk.Button(
             url_subframe,
@@ -496,20 +807,27 @@ class DownloaderApp:
             width=7,
             command=lambda: self.url_entry.delete(0, tk.END)
         ).pack(side=tk.RIGHT, padx=(4, 0))
-        ttk.Button(url_subframe, text="Paste", width=8, command=self.paste_url).pack(side=tk.RIGHT, padx=(5, 0))
+        ttk.Button(url_subframe, text="Paste", width=8, command=self.paste_url).pack(side=tk.RIGHT, padx=(6, 0))
 
-        self.url_entry = ttk.Entry(url_subframe)
+        self.url_entry = ttk.Entry(url_subframe, font=("Segoe UI", 10))
         self.url_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        # Row 1: Download Mode Preset + Playlist Checkbox
-        ttk.Label(input_frame, text="Download Mode:").grid(row=1, column=0, sticky="w", padx=5, pady=3)
-        mode_subframe = ttk.Frame(input_frame)
-        mode_subframe.grid(row=1, column=1, sticky="ew", padx=5, pady=3)
+        # Row 1: Download Mode + Playlist Toggle
+        ttk.Label(
+            card_frame,
+            text="Download Mode:",
+            style="Card.TLabel",
+            font=("Segoe UI", 9, "bold")
+        ).grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
+
+        mode_subframe = ttk.Frame(card_frame, style="CardInner.TFrame")
+        mode_subframe.grid(row=1, column=1, sticky="ew", pady=4)
 
         self.playlist_var = tk.BooleanVar(value=False)
         self.chk_playlist = ttk.Checkbutton(
             mode_subframe,
-            text="Download Entire Playlist (--yes-playlist)",
+            text="Download Entire Playlist",
+            style="Card.TCheckbutton",
             variable=self.playlist_var
         )
         self.chk_playlist.pack(side=tk.RIGHT, padx=(10, 0))
@@ -522,217 +840,117 @@ class DownloaderApp:
             state="readonly"
         )
         self.choice_menu.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.choice_menu.current(0)  # Default: "Video MP4 (Compatible H.264/AAC - Recommended)"
+        self.choice_menu.current(0)
         self.choice_menu.bind("<<ComboboxSelected>>", self.on_mode_changed)
 
-        # Row 2: Subtitles Options (dedicated row so checkboxes never overflow horizontally)
-        ttk.Label(input_frame, text="Subtitles:").grid(row=2, column=0, sticky="w", padx=5, pady=3)
-        subs_subframe = ttk.Frame(input_frame)
-        subs_subframe.grid(row=2, column=1, sticky="ew", padx=5, pady=3)
+        # Row 2 (Conditional): Shown only when "Custom / Direct CLI Command" is selected
+        self.custom_cmd_lbl = ttk.Label(
+            card_frame,
+            text="Custom CLI Command:",
+            style="Card.TLabel",
+            font=("Segoe UI", 9, "bold")
+        )
+        self.custom_cmd_row = ttk.Frame(card_frame, style="CardInner.TFrame")
+        ttk.Button(
+            self.custom_cmd_row,
+            text="Clear",
+            width=7,
+            command=lambda: self.custom_syntax_var.set("")
+        ).pack(side=tk.RIGHT, padx=(4, 0))
+        self.home_custom_entry = ttk.Entry(self.custom_cmd_row, textvariable=self.custom_syntax_var)
+        self.home_custom_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        self.embed_subs_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(
-            subs_subframe,
-            text="Embed Subtitles (Default)",
-            variable=self.embed_subs_var
-        ).pack(side=tk.LEFT, padx=(0, 12))
+        # Row 3: Active Settings Summary Bar
+        ttk.Label(
+            card_frame,
+            text="Active Settings:",
+            style="CardMuted.TLabel",
+            font=("Segoe UI", 9)
+        ).grid(row=3, column=0, sticky="w", padx=(0, 8), pady=(6, 2))
 
-        self.write_subs_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            subs_subframe,
-            text="Save Subtitle File (.srt)",
-            variable=self.write_subs_var
-        ).pack(side=tk.LEFT, padx=(0, 12))
-
-        self.auto_subs_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            subs_subframe,
-            text="Auto-Subs Fallback",
-            variable=self.auto_subs_var
-        ).pack(side=tk.LEFT, padx=(0, 12))
-
-        ttk.Label(subs_subframe, text="Sub Lang:").pack(side=tk.LEFT, padx=(2, 4))
-        self.sub_langs_var = tk.StringVar(value="en.*,en")
-        self.sub_langs_entry = ttk.Entry(subs_subframe, textvariable=self.sub_langs_var, width=12)
-        self.sub_langs_entry.pack(side=tk.LEFT)
-
-        # Row 3: Thumbnails Options (dedicated row so 'Save Thumbnail File' is never cut off)
-        ttk.Label(input_frame, text="Thumbnails:").grid(row=3, column=0, sticky="w", padx=5, pady=3)
-        thumb_subframe = ttk.Frame(input_frame)
-        thumb_subframe.grid(row=3, column=1, sticky="ew", padx=5, pady=3)
-
-        self.embed_thumb_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(
-            thumb_subframe,
-            text="Embed Thumbnail in Media (--embed-thumbnail)",
-            variable=self.embed_thumb_var
-        ).pack(side=tk.LEFT, padx=(0, 16))
-
-        self.write_thumb_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(
-            thumb_subframe,
-            text="Save Thumbnail File (.png — same folder as video)",
-            variable=self.write_thumb_var
-        ).pack(side=tk.LEFT)
-
-        # Row 4: Output Folder Selector (pack right-side buttons first so they stay fixed)
-        ttk.Label(input_frame, text="Output Folder:").grid(row=4, column=0, sticky="w", padx=5, pady=3)
-        out_subframe = ttk.Frame(input_frame)
-        out_subframe.grid(row=4, column=1, sticky="ew", padx=5, pady=3)
-
-        ttk.Button(out_subframe, text="Default", width=8, command=self.reset_output_dir).pack(side=tk.RIGHT, padx=(4, 0))
-        ttk.Button(out_subframe, text="Open Folder", width=11, command=self.open_output_dir).pack(side=tk.RIGHT, padx=(4, 0))
-        ttk.Button(out_subframe, text="Browse...", width=9, command=self.browse_output_dir).pack(side=tk.RIGHT, padx=(5, 0))
-
-        self.output_dir_var = tk.StringVar(value=self.default_download_dir)
-        self.output_entry = ttk.Entry(out_subframe, textvariable=self.output_dir_var)
-        self.output_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        # Row 5: Always-Visible Custom yt-dlp Syntax + Responsive Wrapping Tip Underneath
-        ttk.Label(input_frame, text="Custom yt-dlp Syntax:").grid(row=5, column=0, sticky="nw", padx=5, pady=(5, 3))
-        syntax_container = ttk.Frame(input_frame)
-        syntax_container.grid(row=5, column=1, sticky="ew", padx=5, pady=3)
-
-        syntax_top_row = ttk.Frame(syntax_container)
-        syntax_top_row.pack(fill=tk.X)
+        summary_subframe = ttk.Frame(card_frame, style="CardInner.TFrame")
+        summary_subframe.grid(row=3, column=1, sticky="ew", pady=(6, 2))
 
         ttk.Button(
-            syntax_top_row,
-            text="Clear Syntax",
-            width=11,
-            command=lambda: self.custom_syntax_var.set("")
-        ).pack(side=tk.RIGHT, padx=(5, 0))
+            summary_subframe,
+            text="⚙ Settings...",
+            command=self.open_settings_dialog
+        ).pack(side=tk.RIGHT, padx=(4, 0))
+        ttk.Button(
+            summary_subframe,
+            text="Open Folder",
+            command=self.open_output_dir
+        ).pack(side=tk.RIGHT, padx=(6, 0))
 
-        self.custom_syntax_var = tk.StringVar(value="")
-        self.manual_entry = ttk.Entry(syntax_top_row, textvariable=self.custom_syntax_var)
-        self.manual_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        self.syntax_tip_lbl = ttk.Label(
-            syntax_container,
-            text="Tip: Type any extra flags here (e.g. --playlist-items 1-5), or use 'Cookies (Auth)' below for Twitter/X, Bilibili, or age-gated videos.",
+        self.settings_summary_var = tk.StringVar()
+        self.settings_summary_lbl = ttk.Label(
+            summary_subframe,
+            textvariable=self.settings_summary_var,
+            style="CardMuted.TLabel",
             font=("Segoe UI", 8),
-            justify=tk.LEFT
+            justify=tk.LEFT,
+            wraplength=540
         )
-        self.syntax_tip_lbl.pack(anchor="w", fill=tk.X, pady=(2, 0))
-        syntax_container.bind(
+        self.settings_summary_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        summary_subframe.bind(
             "<Configure>",
-            lambda e: self.syntax_tip_lbl.config(wraplength=max(300, e.width - 10))
+            lambda e: self.settings_summary_lbl.config(wraplength=max(240, e.width - 195))
         )
+        self.update_settings_summary()
 
-        # Row 6: Cookies / Authentication Selector (for Twitter/X, Bilibili, Member/Age-gated Videos)
-        ttk.Label(input_frame, text="Cookies (Auth):").grid(row=6, column=0, sticky="w", padx=5, pady=3)
-        cookies_subframe = ttk.Frame(input_frame)
-        cookies_subframe.grid(row=6, column=1, sticky="ew", padx=5, pady=3)
+        card_frame.columnconfigure(1, weight=1)
 
-        self.btn_browse_cookies = ttk.Button(
-            cookies_subframe,
-            text="Browse .txt...",
-            width=13,
-            command=self.browse_cookies_file,
-            state=tk.DISABLED
-        )
-        self.btn_browse_cookies.pack(side=tk.RIGHT, padx=(5, 0))
-
-        self.cookies_mode_var = tk.StringVar(value="None")
-        self.cookies_menu = ttk.Combobox(
-            cookies_subframe,
-            textvariable=self.cookies_mode_var,
-            values=[
-                "None",
-                "Browser: Chrome",
-                "Browser: Edge",
-                "Browser: Firefox",
-                "Browser: Brave",
-                "Browser: Opera",
-                "Browser: Vivaldi",
-                "Cookies File (.txt)",
-            ],
-            state="readonly",
-            width=22
-        )
-        self.cookies_menu.pack(side=tk.LEFT, padx=(0, 6))
-        self.cookies_menu.bind("<<ComboboxSelected>>", self.on_cookies_mode_changed)
-
-        self.cookies_file_var = tk.StringVar(value="")
-        self.cookies_file_entry = ttk.Entry(
-            cookies_subframe,
-            textvariable=self.cookies_file_var,
-            state=tk.DISABLED
-        )
-        self.cookies_file_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
-
-        # Row 7: Network / CDN Timeout Mitigation Selector
-        ttk.Label(input_frame, text="Network / CDN:").grid(row=7, column=0, sticky="w", padx=5, pady=3)
-        net_subframe = ttk.Frame(input_frame)
-        net_subframe.grid(row=7, column=1, sticky="ew", padx=5, pady=3)
-
-        self.net_mode_var = tk.StringVar(value="Recommended (Force IPv4 + Chunked CDN)")
-        self.net_menu = ttk.Combobox(
-            net_subframe,
-            textvariable=self.net_mode_var,
-            values=[
-                "Recommended (Force IPv4 + Chunked CDN)",
-                "YouTube Anti-Stall (IPv4 + HLS m3u8 + 4x Frag)",
-                "Standard (OS Default IPv4/IPv6)",
-                "Force IPv6 Only (-6)",
-            ],
-            state="readonly",
-            width=38
-        )
-        self.net_menu.pack(side=tk.LEFT, padx=(0, 10))
-
-        self.auto_fallback_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(
-            net_subframe,
-            text="Auto-Switch to HLS if CDN Times Out",
-            variable=self.auto_fallback_var
-        ).pack(side=tk.LEFT)
-
-        # Row 8: Runtime & Config Options
-        ttk.Label(input_frame, text="Runtime & Config:").grid(row=8, column=0, sticky="w", padx=5, pady=3)
-        opt_subframe = ttk.Frame(input_frame)
-        opt_subframe.grid(row=8, column=1, sticky="ew", padx=5, pady=3)
-
-        self.verbose_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(
-            opt_subframe,
-            text="Verbose Output (-v / Thorough Log)",
-            variable=self.verbose_var
-        ).pack(side=tk.LEFT, padx=(0, 16))
-
-        self.use_conf_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(
-            opt_subframe,
-            text="Use yt-dlp.conf",
-            variable=self.use_conf_var
-        ).pack(side=tk.LEFT, padx=(0, 10))
-
-        ttk.Button(opt_subframe, text="Edit yt-dlp.conf", command=self.open_config_editor).pack(side=tk.LEFT)
-
-        input_frame.columnconfigure(1, weight=1)
-
-        # 3. Action Buttons Frame
-        btn_frame = ttk.Frame(self.root, padding=(10, 3))
+        # 3. Primary Action Buttons Row
+        btn_frame = ttk.Frame(self.root, padding=(12, 4))
         btn_frame.pack(fill=tk.X)
 
-        self.btn_dl = ttk.Button(btn_frame, text="▶ Start Download / Execute", command=self.start_download)
+        self.btn_dl = ttk.Button(
+            btn_frame,
+            text="▶ Start Download",
+            style="Primary.TButton",
+            command=self.start_download
+        )
         self.btn_dl.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(0, 5))
 
-        self.btn_cancel = ttk.Button(btn_frame, text="⏹ Cancel / Stop", command=self.cancel_task, state=tk.DISABLED)
+        self.btn_cancel = ttk.Button(
+            btn_frame,
+            text="⏹ Cancel / Stop",
+            style="Danger.TButton",
+            command=self.cancel_task,
+            state=tk.DISABLED
+        )
         self.btn_cancel.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=5)
 
-        self.btn_upd = ttk.Button(btn_frame, text="↻ Update yt-dlp", command=self.start_update)
-        self.btn_upd.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(5, 0))
+        self.btn_upd = ttk.Button(
+            btn_frame,
+            text="↻ Update yt-dlp",
+            style="Accent.TButton",
+            command=self.start_update
+        )
+        self.btn_upd.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=5)
+
+        self.btn_upd_ffmpeg = ttk.Button(
+            btn_frame,
+            text="↻ Update FFmpeg",
+            style="Accent.TButton",
+            command=self.start_ffmpeg_update
+        )
+        self.btn_upd_ffmpeg.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(5, 0))
 
         # 4. Progress Bar & Real-Time Status Frame
-        prog_frame = ttk.LabelFrame(self.root, text="Download & Processing Progress", padding=(10, 5))
-        prog_frame.pack(fill=tk.X, padx=10, pady=3)
+        prog_frame = ttk.LabelFrame(self.root, text="Download & Processing Progress", padding=(10, 6))
+        prog_frame.pack(fill=tk.X, padx=12, pady=4)
 
         status_row = ttk.Frame(prog_frame)
-        status_row.pack(fill=tk.X, pady=(0, 3))
+        status_row.pack(fill=tk.X, pady=(0, 4))
 
         self.pct_var = tk.StringVar(value="0.0%")
-        self.pct_label = ttk.Label(status_row, textvariable=self.pct_var, font=("Consolas", 10, "bold"))
+        self.pct_label = ttk.Label(
+            status_row,
+            textvariable=self.pct_var,
+            font=("Consolas", 10, "bold"),
+            foreground=THEME["fg_dark"]
+        )
         self.pct_label.pack(side=tk.RIGHT, padx=(8, 0))
 
         self.status_var = tk.StringVar(value="Ready.")
@@ -740,6 +958,7 @@ class DownloaderApp:
             status_row,
             textvariable=self.status_var,
             font=("Segoe UI", 9, "bold"),
+            foreground=THEME["primary"],
             justify=tk.LEFT
         )
         self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -754,13 +973,14 @@ class DownloaderApp:
             orient=tk.HORIZONTAL,
             mode="determinate",
             maximum=100.0,
-            variable=self.progress_var
+            variable=self.progress_var,
+            style="Horizontal.TProgressbar"
         )
         self.progress_bar.pack(fill=tk.X)
 
-        # 5. Verbose Console Log Frame
-        log_frame = ttk.LabelFrame(self.root, text="yt-dlp Verbose Output & Diagnostic Log", padding=(10, 5))
-        log_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(3, 8))
+        # 5. Deep Navy Verbose Output & Execution Log Frame
+        log_frame = ttk.LabelFrame(self.root, text="Verbose Output & Execution Log", padding=(10, 6))
+        log_frame.pack(fill=tk.BOTH, expand=True, padx=12, pady=(4, 10))
 
         log_toolbar = ttk.Frame(log_frame)
         log_toolbar.pack(fill=tk.X, pady=(0, 4))
@@ -775,7 +995,9 @@ class DownloaderApp:
             log_toolbar,
             textvariable=self.cmd_preview_var,
             font=("Segoe UI", 8),
-            justify=tk.LEFT
+            foreground=THEME["fg_muted"],
+            justify=tk.LEFT,
+            wraplength=540
         )
         self.cmd_preview_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
         log_toolbar.bind(
@@ -785,39 +1007,83 @@ class DownloaderApp:
 
         self.log = scrolledtext.ScrolledText(
             log_frame,
-            height=11,
+            height=13,
             font=("Consolas", 9),
-            bg="#1e1e1e",
-            fg="#d4d4d4",
-            insertbackground="#ffffff",
-            selectbackground="#264f78"
+            bg=THEME["console_bg"],
+            fg=THEME["console_fg"],
+            insertbackground=THEME["accent"],
+            selectbackground=THEME["primary"],
+            selectforeground=THEME["fg_light"],
+            relief="flat",
+            borderwidth=2
         )
         self.log.pack(fill=tk.BOTH, expand=True)
 
-        # Color tags for severity & stages
-        self.log.tag_config("info", foreground="#4ec9b0")
-        self.log.tag_config("debug", foreground="#9cdcfe")
-        self.log.tag_config("download", foreground="#b5cea8")
-        self.log.tag_config("ffmpeg", foreground="#dcdcaa")
-        self.log.tag_config("warning", foreground="#ce9178", font=("Consolas", 9, "bold"))
-        self.log.tag_config("error", foreground="#f44747", font=("Consolas", 9, "bold"))
-        self.log.tag_config("fatal", foreground="#ff3333", background="#3a1111", font=("Consolas", 9, "bold"))
-        self.log.tag_config("success", foreground="#6a9955", font=("Consolas", 9, "bold"))
+        # Palette-tailored log tags
+        self.log.tag_config("info", foreground="#98CCD3")
+        self.log.tag_config("debug", foreground="#B8D4E8")
+        self.log.tag_config("download", foreground="#A8E6CF")
+        self.log.tag_config("ffmpeg", foreground="#FFE699")
+        self.log.tag_config("warning", foreground="#FFB86C", font=("Consolas", 9, "bold"))
+        self.log.tag_config("error", foreground="#FF6B6B", font=("Consolas", 9, "bold"))
+        self.log.tag_config("fatal", foreground="#FF4D4D", background="#401218", font=("Consolas", 9, "bold"))
+        self.log.tag_config("success", foreground="#8CE99A", font=("Consolas", 9, "bold"))
 
-        # Enforce responsive minimum size based on actual rendered widget widths so nothing can clip
+        # Enforce responsive minimum size so no widgets or buttons can clip
         self.root.update_idletasks()
-        req_w = max(860, self.root.winfo_reqwidth() + 24)
-        req_h = max(680, self.root.winfo_reqheight() + 16)
+        req_w = max(840, self.root.winfo_reqwidth() + 24)
+        req_h = max(620, self.root.winfo_reqheight() + 16)
         self.root.minsize(req_w, req_h)
         if self.root.winfo_width() < req_w or self.root.winfo_height() < req_h:
-            self.root.geometry(f"{max(940, req_w)}x{max(785, req_h)}")
+            self.root.geometry(f"{max(920, req_w)}x{max(700, req_h)}")
 
     def update_dependency_banner(self):
-        ytdlp_ok = "OK" if os.path.isfile(self.yt_dlp_path) else "FATAL: MISSING"
-        ffmpeg_ok = "OK" if self.has_ffmpeg else "WARN: MISSING"
-        ffprobe_ok = "OK" if self.has_ffprobe else "WARN: MISSING"
+        ytdlp_ok = "OK" if os.path.isfile(self.yt_dlp_path) else "MISSING"
+        ffmpeg_ok = "OK" if self.has_ffmpeg else "MISSING"
+        ffprobe_ok = "OK" if self.has_ffprobe else "MISSING"
         self.dep_status_var.set(
-            f"yt-dlp.exe: [{ytdlp_ok}]  |  FFmpeg: [{ffmpeg_ok}]  |  FFprobe: [{ffprobe_ok}]  |  JS Runtime (EJS): [{self.js_runtime_label}]"
+            f"yt-dlp: [{ytdlp_ok}]  |  FFmpeg: [{ffmpeg_ok}]  |  FFprobe: [{ffprobe_ok}]  |  JS Runtime: [{self.js_runtime_label}]"
+        )
+
+    def update_settings_summary(self):
+        """Refresh the compact one-line summary of settings shown on the streamlined Home screen."""
+        out_dir = self.output_dir_var.get().strip() or self.default_download_dir
+        if os.path.normcase(out_dir) == os.path.normcase(self.default_download_dir):
+            out_label = f".\\{DEFAULT_DOWNLOAD_FOLDER_NAME}"
+        else:
+            out_label = out_dir if len(out_dir) <= 32 else "..." + out_dir[-29:]
+
+        subs_parts = []
+        if self.embed_subs_var.get():
+            subs_parts.append("Embed")
+        if self.write_subs_var.get():
+            subs_parts.append(".srt")
+        subs_str = f"{'+'.join(subs_parts)} ({self.sub_langs_var.get().strip() or 'en'})" if subs_parts else "Off"
+
+        thumb_parts = []
+        if self.embed_thumb_var.get():
+            thumb_parts.append("Embed")
+        if self.write_thumb_var.get():
+            thumb_parts.append(".png")
+        thumb_str = "+".join(thumb_parts) if thumb_parts else "Off"
+
+        cookies_str = self.cookies_mode_var.get()
+        if cookies_str == "Cookies File (.txt)":
+            cfile = self.cookies_file_var.get().strip()
+            cookies_str = os.path.basename(cfile) if cfile else "File (Unset)"
+
+        net_map = {
+            "Recommended (Force IPv4 + Chunked CDN)": "IPv4 + 2M Chunk",
+            "YouTube Anti-Stall (IPv4 + HLS m3u8 + 4x Frag)": "Anti-Stall HLS",
+            "Standard (OS Default IPv4/IPv6)": "OS Default",
+            "Force IPv6 Only (-6)": "IPv6 Only",
+        }
+        net_str = net_map.get(self.net_mode_var.get(), self.net_mode_var.get())
+        if self.auto_fallback_var.get() and net_str != "Anti-Stall HLS":
+            net_str += " + Auto-HLS"
+
+        self.settings_summary_var.set(
+            f"Output: {out_label}  |  Subs: {subs_str}  |  Thumb: {thumb_str}  |  Cookies: {cookies_str}  |  CDN: {net_str}"
         )
 
     def on_mode_changed(self, event=None):
@@ -828,19 +1094,26 @@ class DownloaderApp:
         elif choice != "Custom / Direct CLI Command":
             self.playlist_var.set(False)
 
-    def on_cookies_mode_changed(self, event=None):
-        """Enable Netscape cookies.txt path input and browse button only in file mode."""
-        if self.cookies_mode_var.get() == "Cookies File (.txt)":
-            self.cookies_file_entry.config(state=tk.NORMAL)
-            self.btn_browse_cookies.config(state=tk.NORMAL)
+        if choice == "Custom / Direct CLI Command":
+            self.custom_cmd_lbl.grid(row=2, column=0, sticky="w", padx=(0, 8), pady=4)
+            self.custom_cmd_row.grid(row=2, column=1, sticky="ew", pady=4)
         else:
-            self.cookies_file_entry.config(state=tk.DISABLED)
-            self.btn_browse_cookies.config(state=tk.DISABLED)
+            self.custom_cmd_lbl.grid_forget()
+            self.custom_cmd_row.grid_forget()
 
-    def browse_cookies_file(self):
+    def on_cookies_mode_changed(self, event=None):
+        """Enable Netscape cookies.txt path input and browse button when Settings dialog is open."""
+        is_file_mode = self.cookies_mode_var.get() == "Cookies File (.txt)"
+        new_state = tk.NORMAL if is_file_mode else tk.DISABLED
+        if self.cookies_file_entry is not None and self.cookies_file_entry.winfo_exists():
+            self.cookies_file_entry.config(state=new_state)
+        if self.btn_browse_cookies is not None and self.btn_browse_cookies.winfo_exists():
+            self.btn_browse_cookies.config(state=new_state)
+
+    def browse_cookies_file(self, parent=None):
         """Prompt user to select a Netscape-format cookies.txt file."""
         chosen = filedialog.askopenfilename(
-            parent=self.root,
+            parent=parent or self.root,
             title="Select Netscape cookies.txt File",
             initialdir=self.app_dir,
             filetypes=[("Text Files", "*.txt"), ("All Files", "*.*")]
@@ -849,7 +1122,7 @@ class DownloaderApp:
             self.cookies_file_var.set(os.path.normpath(chosen))
 
     def get_cookies_args(self):
-        """Build yt-dlp cookie CLI arguments from the Cookies (Auth) UI selector."""
+        """Build yt-dlp cookie CLI arguments from the Cookies (Auth) selector."""
         mode = self.cookies_mode_var.get()
         if mode == "None":
             return True, [], "None"
@@ -862,7 +1135,7 @@ class DownloaderApp:
             if not cookie_path or not os.path.isfile(cookie_path):
                 return (
                     False,
-                    "Please select a valid Netscape cookies.txt file for 'Cookies File (.txt)' mode (or switch Cookies to None / a browser).",
+                    "Please select a valid Netscape cookies.txt file in Settings -> Auth & Network (or switch Cookies to None / a browser).",
                     "Missing File"
                 )
             return True, ["--cookies", cookie_path], f"File ({os.path.basename(cookie_path)})"
@@ -940,17 +1213,20 @@ class DownloaderApp:
         except Exception:
             pass
 
-    def browse_output_dir(self):
+    def browse_output_dir(self, parent=None, save=False):
         initial = self.output_dir_var.get().strip() or self.default_download_dir
         if not os.path.isdir(initial):
             initial = self.app_dir
         chosen = filedialog.askdirectory(
-            parent=self.root,
+            parent=parent or self.root,
             title="Select Download Output Directory",
             initialdir=initial
         )
         if chosen:
             self.output_dir_var.set(os.path.normpath(chosen))
+            if save:
+                self.save_settings()
+                self.update_settings_summary()
 
     def open_output_dir(self):
         target_dir = self.output_dir_var.get().strip() or self.default_download_dir
@@ -1013,13 +1289,7 @@ class DownloaderApp:
         self.log.see(tk.END)
 
     def run_self_diagnostics(self, startup=False):
-        """
-        Lightweight, smart self-diagnostic procedure.
-        Differentiates between:
-        - FATAL ERROR: Core yt-dlp.exe is missing or broken (cannot run downloads at all).
-        - SIMPLE ERROR: Selected output folder is unwritable or config file is corrupted.
-        - WARNING: Optional helper (FFmpeg, FFprobe, or JS runtime) is missing.
-        """
+        """Run diagnostic check differentiating Fatal Errors, Simple Errors, and Warnings."""
         self.detect_dependencies()
         self.update_dependency_banner()
 
@@ -1028,7 +1298,6 @@ class DownloaderApp:
         warnings = []
         checks = []
 
-        # 1. Check yt-dlp.exe (Fatal if missing)
         if os.path.isfile(self.yt_dlp_path):
             checks.append(f"[OK] yt-dlp Binary       : Found ({self.yt_dlp_path})")
         else:
@@ -1036,7 +1305,6 @@ class DownloaderApp:
             fatals.append(msg)
             checks.append(f"[FATAL] yt-dlp Binary    : MISSING ({self.yt_dlp_path})")
 
-        # 2. Check FFmpeg & FFprobe (Warning if missing)
         if self.has_ffmpeg and self.has_ffprobe:
             checks.append(f"[OK] FFmpeg & FFprobe    : Found ({self.ffmpeg_dir})")
         else:
@@ -1052,7 +1320,6 @@ class DownloaderApp:
             warnings.append(w_msg)
             checks.append(f"[WARNING] FFmpeg Suite   : Missing {', '.join(missing_parts)}")
 
-        # 3. Check EJS JavaScript Runtime (Warning if missing)
         if self.js_runtime_arg:
             checks.append(f"[OK] EJS JS Runtime      : {self.js_runtime_label}")
         else:
@@ -1060,7 +1327,6 @@ class DownloaderApp:
             warnings.append(w_msg)
             checks.append("[WARNING] EJS JS Runtime : None detected")
 
-        # 4. Check Output Directory write access (Simple Error if unwritable)
         out_dir = self.output_dir_var.get().strip() or self.default_download_dir
         try:
             os.makedirs(out_dir, exist_ok=True)
@@ -1074,7 +1340,6 @@ class DownloaderApp:
             errors.append(e_msg)
             checks.append(f"[ERROR] Output Directory : Not writable ({e})")
 
-        # 5. Check yt-dlp.conf readability
         if os.path.isfile(self.conf_path):
             try:
                 with open(self.conf_path, "r", encoding="utf-8") as f:
@@ -1086,7 +1351,6 @@ class DownloaderApp:
         else:
             checks.append("[WARNING] yt-dlp.conf    : Not found (will be created when needed)")
 
-        # Log diagnostic summary
         if startup:
             self.append_log(f"=== [{APP_NAME} v{APP_VERSION}] Startup Self-Diagnostic ===\n", "info")
         else:
@@ -1138,14 +1402,12 @@ class DownloaderApp:
             self.status_var.set(f"Network/CDN stall detected — {stripped.replace('[download] ', '')}")
             return
 
-        # Check for playlist item progress
         item_match = re.search(r"\[download\]\s+Downloading item (\d+) of (\d+)", stripped)
         if item_match:
             cur_item, total_items = item_match.group(1), item_match.group(2)
             self.status_var.set(f"Downloading Playlist Item {cur_item} of {total_items}...")
             return
 
-        # Check for download percentage line
         pct_match = re.search(r"\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+(.+)", stripped)
         if pct_match:
             try:
@@ -1158,21 +1420,18 @@ class DownloaderApp:
                 pass
             return
 
-        # Check for 100% completion line
         if stripped.startswith("[download] 100%"):
             self.progress_var.set(100.0)
             self.pct_var.set("100.0%")
             self.status_var.set(stripped.replace("[download] ", "Download complete: "))
             return
 
-        # Check for already downloaded message
         if "[download]" in stripped and "has already been downloaded" in stripped:
             self.progress_var.set(100.0)
             self.pct_var.set("100.0%")
             self.status_var.set("File has already been downloaded.")
             return
 
-        # Check for FFmpeg post-processing stages
         for prefix, label in (
             ("[Merger]", "FFmpeg: Merging video and audio streams (e.g. 4K/2K/1080p)..."),
             ("[VideoRemuxer]", "FFmpeg: Remuxing video container..."),
@@ -1190,9 +1449,9 @@ class DownloaderApp:
     def validate_url(self, url):
         """Validate user URL input and return (is_valid, error_message)."""
         if not url:
-            return False, "URL cannot be empty.\n\nPlease paste or enter a valid video or playlist URL (e.g. YouTube, Bilibili, TikTok, Twitch, etc.)."
+            return False, "URL cannot be empty.\n\nPlease paste or enter a valid video or playlist URL (e.g. YouTube, Twitter/X, Bilibili, TikTok, Twitch, etc.)."
         if " " in url:
-            return False, "URL contains spaces.\n\nPlease enter a single valid URL without spaces (or use 'Custom yt-dlp Syntax' for extra flags)."
+            return False, "URL contains spaces.\n\nPlease enter a single valid URL without spaces (or use Custom Syntax in Settings)."
         if not re.match(r"^[a-zA-Z][a-zA-Z0-9+\-.]*://[^\s/$.?#].[^\s]*$", url):
             return False, (
                 f"The entered URL does not appear to be valid:\n{url}\n\n"
@@ -1225,10 +1484,12 @@ class DownloaderApp:
         if running:
             self.btn_dl.config(state=tk.DISABLED)
             self.btn_upd.config(state=tk.DISABLED)
+            self.btn_upd_ffmpeg.config(state=tk.DISABLED)
             self.btn_cancel.config(state=tk.NORMAL)
         else:
             self.btn_dl.config(state=tk.NORMAL)
             self.btn_upd.config(state=tk.NORMAL)
+            self.btn_upd_ffmpeg.config(state=tk.NORMAL)
             self.btn_cancel.config(state=tk.DISABLED)
 
     def parse_custom_syntax(self, raw_syntax):
@@ -1241,7 +1502,6 @@ class DownloaderApp:
                 tok[1:-1] if (len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ('"', "'")) else tok
                 for tok in tokens
             ]
-            # Strip leading 'yt-dlp' or 'yt-dlp.exe' if user pasted a full command example
             if cleaned and cleaned[0].lower() in ("yt-dlp", "yt-dlp.exe"):
                 cleaned = cleaned[1:]
             return True, cleaned
@@ -1271,7 +1531,6 @@ class DownloaderApp:
         if cookies_args and not has_custom_cookies:
             cmd.extend(cookies_args)
 
-        # Configuration file handling
         if self.use_conf_var.get() and os.path.isfile(self.conf_path):
             cmd.extend(["--config-locations", self.conf_path])
         else:
@@ -1290,22 +1549,19 @@ class DownloaderApp:
             if url:
                 cmd.append(url)
         else:
-            # Playlist vs Single item handling
             if is_playlist:
                 cmd.extend(["--yes-playlist", "--ignore-errors"])
             else:
                 cmd.append("--no-playlist")
 
-            # Preset format/quality args (applied BEFORE net_args so -S proto:m3u8 keeps H.264/res tie-breakers)
+            # Preset format/quality args before net_args so -S proto:m3u8 keeps H.264/res tie-breakers
             cmd.extend(preset.get("args", []))
 
             if net_args:
                 cmd.extend(net_args)
 
-            # Always embed metadata on standard video/audio presets
             cmd.append("--embed-metadata")
 
-            # Subtitle options (applicable primarily to video, or saving standalone subs)
             sub_langs = self.sub_langs_var.get().strip() or "en.*,en"
             want_embed_subs = self.embed_subs_var.get() and (mode_type == "video")
             want_write_subs = self.write_subs_var.get()
@@ -1319,13 +1575,11 @@ class DownloaderApp:
                 if want_write_subs:
                     cmd.extend(["--write-subs", "--convert-subs", "srt"])
 
-            # Thumbnail options (embed and/or save thumbnail file in same directory as video)
             if self.embed_thumb_var.get() and "--recode-video" not in preset.get("args", []):
                 cmd.append("--embed-thumbnail")
             if self.write_thumb_var.get():
                 cmd.extend(["--write-thumbnail", "--convert-thumbnails", "png"])
 
-            # Output directory & filename template (saves video, thumbnail, and subtitles in same folder)
             if not has_custom_p and "-P" not in custom_args and "--paths" not in custom_args:
                 cmd.extend(["-P", output_dir])
             if not has_custom_o and "-o" not in custom_args and "--output" not in custom_args:
@@ -1334,7 +1588,6 @@ class DownloaderApp:
                 else:
                     cmd.extend(["-o", "%(title)s.%(ext)s"])
 
-            # Append any extra flags from the Custom yt-dlp Syntax box
             if custom_args:
                 cmd.extend(custom_args)
 
@@ -1346,7 +1599,6 @@ class DownloaderApp:
         if self.is_running:
             return
 
-        # Re-verify dependencies first
         self.detect_dependencies()
         self.update_dependency_banner()
 
@@ -1360,7 +1612,6 @@ class DownloaderApp:
         preset = self.download_options.get(choice, {"args": [], "type": "video", "playlist": False})
         mode_type = preset.get("type", "video")
 
-        # Parse always-visible Custom yt-dlp Syntax field
         raw_custom = self.custom_syntax_var.get().strip()
         ok_syntax, custom_args_or_err = self.parse_custom_syntax(raw_custom)
         if not ok_syntax:
@@ -1370,7 +1621,6 @@ class DownloaderApp:
         custom_args = custom_args_or_err
 
         url = self.url_entry.get().strip()
-        # In Custom / Direct CLI Command mode, allow running without URL entry if user provided URL/flags in custom syntax
         if mode_type == "custom" and not url and custom_args:
             pass
         else:
@@ -1380,7 +1630,6 @@ class DownloaderApp:
                 messagebox.showerror("Simple Error — Invalid URL Input", url_err)
                 return
 
-        # Validate & create output folder
         output_dir = self.output_dir_var.get().strip()
         if not output_dir:
             output_dir = self.default_download_dir
@@ -1394,7 +1643,6 @@ class DownloaderApp:
             messagebox.showerror("Simple Error — Output Directory Error", msg)
             return
 
-        # Validate Cookies (Auth) selection
         ok_cookies, cookies_args_or_err, _ = self.get_cookies_args()
         if not ok_cookies:
             self.append_log(f"[ERROR] {cookies_args_or_err}\n", "error")
@@ -1437,7 +1685,6 @@ class DownloaderApp:
             messagebox.showerror("Fatal Error — Missing yt-dlp.exe", f"Cannot find yt-dlp.exe at:\n{self.yt_dlp_path}")
             return
 
-        # Extract yt-dlp.exe next to yt-dlp-gui.exe if running from single-file _MEIPASS so update persists
         external_ytdlp = os.path.join(self.app_dir, "yt-dlp.exe")
         if getattr(sys, "frozen", False) and os.path.normcase(self.yt_dlp_path) != os.path.normcase(external_ytdlp):
             try:
@@ -1467,6 +1714,198 @@ class DownloaderApp:
             daemon=True
         ).start()
 
+    def get_local_ffmpeg_version(self):
+        """Return the first line of 'ffmpeg.exe -version' or 'Not installed'."""
+        if not self.has_ffmpeg or not os.path.isfile(self.ffmpeg_exe):
+            return "Not installed"
+        try:
+            startupinfo = None
+            creationflags = 0
+            if sys.platform == "win32":
+                startupinfo = subprocess.STARTUPINFO()
+                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            res = subprocess.run(
+                [self.ffmpeg_exe, "-version"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                startupinfo=startupinfo,
+                creationflags=creationflags,
+                timeout=10
+            )
+            lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+            return lines[0] if lines else "Installed (version unknown)"
+        except Exception as e:
+            return f"Unknown ({e})"
+
+    def select_ffmpeg_zip_asset(self, release_data):
+        """Select the Windows 64-bit static GPL zip asset from yt-dlp/FFmpeg-Builds release JSON."""
+        assets = release_data.get("assets", []) if isinstance(release_data, dict) else []
+        for asset in assets:
+            name = str(asset.get("name", ""))
+            if name == "ffmpeg-master-latest-win64-gpl.zip":
+                return name, asset.get("browser_download_url", ""), int(asset.get("size") or 0)
+        for asset in assets:
+            name = str(asset.get("name", ""))
+            lower = name.lower()
+            if lower.endswith(".zip") and "win64-gpl" in lower and "shared" not in lower:
+                return name, asset.get("browser_download_url", ""), int(asset.get("size") or 0)
+        return None
+
+    def start_ffmpeg_update(self):
+        """Check yt-dlp/FFmpeg-Builds for the latest Windows GPL FFmpeg & FFprobe and update persistently."""
+        if self.is_running:
+            return
+        self.detect_dependencies()
+        self.progress_var.set(0.0)
+        self.pct_var.set("0.0%")
+        self.status_var.set("Checking yt-dlp/FFmpeg-Builds for latest FFmpeg...")
+        self.cancel_requested = False
+        self.set_running_state(True)
+
+        threading.Thread(target=self.worker_update_ffmpeg, daemon=True).start()
+
+    def worker_update_ffmpeg(self, api_url=FFMPEG_RELEASES_API):
+        """Background worker that fetches, downloads, and extracts FFmpeg & FFprobe safely."""
+        self.msg_queue.put(("clear_log", None))
+        local_ver = self.get_local_ffmpeg_version()
+        target_ffmpeg_dir = os.path.join(self.app_dir, "ffmpeg")
+
+        for line in (
+            "[Info] Task Started   : FFMPEG_UPDATE\n",
+            f"[Info] Local FFmpeg   : {local_ver}\n",
+            f"[Info] Local Location : {self.ffmpeg_dir}\n",
+            f"[Info] Target Folder  : {target_ffmpeg_dir}\n",
+            f"[Info] Release Source : {api_url}\n",
+            "-" * 88 + "\n",
+        ):
+            self.msg_queue.put(("log", (line, "info" if not line.startswith("-") else "debug")))
+
+        error_lines = []
+        warning_lines = []
+        fatal_lines = []
+        returncode = -1
+        tmp_zip_path = None
+
+        try:
+            req = urllib.request.Request(
+                api_url,
+                headers={"User-Agent": f"yt-dlp-gui/{APP_VERSION}", "Accept": "application/vnd.github+json"}
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                release_data = json.loads(resp.read().decode("utf-8", errors="replace"))
+
+            tag_name = str(release_data.get("tag_name") or "latest")
+            published_at = str(release_data.get("published_at") or "unknown")
+            asset_info = self.select_ffmpeg_zip_asset(release_data)
+            if not asset_info or not asset_info[1]:
+                raise RuntimeError("Could not find a Windows 64-bit GPL FFmpeg .zip asset in the latest GitHub release.")
+
+            asset_name, download_url, expected_size = asset_info
+            self.msg_queue.put(("log", (
+                f"[Info] Latest Release : {tag_name} (Published: {published_at})\n"
+                f"[Info] Selected Asset : {asset_name}\n",
+                "info"
+            )))
+
+            local_ffmpeg_exe = os.path.join(target_ffmpeg_dir, "ffmpeg.exe")
+            local_ffprobe_exe = os.path.join(target_ffmpeg_dir, "ffprobe.exe")
+            if (
+                os.path.isfile(local_ffmpeg_exe)
+                and os.path.isfile(local_ffprobe_exe)
+                and self.ffmpeg_release_tag == tag_name
+            ):
+                self.msg_queue.put(("log", (
+                    f"[OK] FFmpeg & FFprobe are already up to date ({tag_name}).\n",
+                    "success"
+                )))
+                returncode = 0
+                return
+
+            self.msg_queue.put(("status", f"Downloading {asset_name}..."))
+            self.msg_queue.put(("log", (f"[download] Downloading {download_url}\n", "download")))
+
+            fd, tmp_zip_path = tempfile.mkstemp(prefix="ffmpeg_update_", suffix=".zip")
+            os.close(fd)
+
+            dl_req = urllib.request.Request(download_url, headers={"User-Agent": f"yt-dlp-gui/{APP_VERSION}"})
+            downloaded = 0
+            last_reported_pct = -1
+            with urllib.request.urlopen(dl_req, timeout=60) as dl_resp, open(tmp_zip_path, "wb") as out_f:
+                total_bytes = expected_size or int(dl_resp.headers.get("Content-Length") or 0)
+                while True:
+                    if self.cancel_requested:
+                        self.msg_queue.put(("log", ("[WARNING] FFmpeg update cancelled by user.\n", "warning")))
+                        returncode = 0
+                        return
+                    chunk = dl_resp.read(65536)
+                    if not chunk:
+                        break
+                    out_f.write(chunk)
+                    downloaded += len(chunk)
+                    if total_bytes > 0:
+                        pct = min(99.0, (downloaded / total_bytes) * 100.0)
+                        if int(pct) >= last_reported_pct + 2 or downloaded == total_bytes:
+                            last_reported_pct = int(pct)
+                            mb_done = downloaded / (1024 * 1024)
+                            mb_tot = total_bytes / (1024 * 1024)
+                            self.msg_queue.put(("progress", (pct, f"Downloading FFmpeg: {pct:.1f}% ({mb_done:.1f} / {mb_tot:.1f} MiB)")))
+
+            self.msg_queue.put(("progress", (99.0, "Extracting ffmpeg.exe & ffprobe.exe...")))
+            self.msg_queue.put(("log", ("[Merger] Extracting ffmpeg.exe and ffprobe.exe...\n", "ffmpeg")))
+
+            os.makedirs(target_ffmpeg_dir, exist_ok=True)
+            extracted_files = []
+            with zipfile.ZipFile(tmp_zip_path, "r") as zf:
+                for member in zf.infolist():
+                    lower_name = member.filename.lower().replace("\\", "/")
+                    if lower_name.endswith("/ffmpeg.exe") or lower_name == "ffmpeg.exe":
+                        target_name = "ffmpeg.exe"
+                    elif lower_name.endswith("/ffprobe.exe") or lower_name == "ffprobe.exe":
+                        target_name = "ffprobe.exe"
+                    else:
+                        continue
+                    dest_path = os.path.join(target_ffmpeg_dir, target_name)
+                    tmp_dest = dest_path + ".new"
+                    with zf.open(member) as src_f, open(tmp_dest, "wb") as dst_f:
+                        shutil.copyfileobj(src_f, dst_f)
+                    os.replace(tmp_dest, dest_path)
+                    extracted_files.append(target_name)
+
+            if "ffmpeg.exe" not in extracted_files or "ffprobe.exe" not in extracted_files:
+                raise RuntimeError("Archive did not contain both ffmpeg.exe and ffprobe.exe.")
+
+            # Preserve bundled QuickJS runtime alongside updated FFmpeg binaries
+            target_qjs = os.path.join(target_ffmpeg_dir, "qjs.exe")
+            bundled_qjs = os.path.join(get_bundled_dir(), "ffmpeg", "qjs.exe")
+            if not os.path.isfile(target_qjs) and os.path.isfile(bundled_qjs):
+                shutil.copy2(bundled_qjs, target_qjs)
+                self.msg_queue.put(("log", ("[Info] Preserved bundled qjs.exe alongside updated FFmpeg.\n", "info")))
+
+            self.detect_dependencies()
+            new_ver = self.get_local_ffmpeg_version()
+            self.ffmpeg_release_tag = tag_name
+            self.save_settings()
+            self.msg_queue.put(("log", (f"[OK] Updated FFmpeg: {new_ver}\n", "success")))
+            returncode = 0
+        except urllib.error.URLError as e:
+            err_text = f"ERROR: Network error while checking/downloading FFmpeg: {e}"
+            error_lines.append(err_text)
+            self.msg_queue.put(("log", (err_text + "\n", "error")))
+        except Exception as e:
+            err_text = f"ERROR: Failed to update FFmpeg: {e}"
+            error_lines.append(err_text)
+            self.msg_queue.put(("log", (err_text + "\n", "error")))
+        finally:
+            if tmp_zip_path and os.path.isfile(tmp_zip_path):
+                try:
+                    os.remove(tmp_zip_path)
+                except Exception:
+                    pass
+            self.msg_queue.put(("finished", ("ffmpeg_update", returncode, fatal_lines, error_lines, warning_lines)))
+
     def _terminate_process_tree(self, proc):
         """Terminate a subprocess and its child tree safely with bounded timeouts."""
         if proc is None:
@@ -1495,11 +1934,12 @@ class DownloaderApp:
             pass
 
     def cancel_task(self):
-        if not self.is_running or not self.current_process:
+        if not self.is_running:
             return
         self.cancel_requested = True
         self.status_var.set("Cancelling process...")
-        self._terminate_process_tree(self.current_process)
+        if self.current_process is not None:
+            self._terminate_process_tree(self.current_process)
 
     def worker_run_cmd(self, cmd, task_type, fallback_cmd=None):
         """Background thread executing yt-dlp.exe and pushing events to self.msg_queue."""
@@ -1621,7 +2061,7 @@ class DownloaderApp:
             self.msg_queue.put(("finished", (task_type, returncode, fatal_lines, error_lines, warning_lines)))
 
     def process_queue(self):
-        """Poll messages from the background thread safely on the main Tkinter loop."""
+        """Poll messages from background threads safely on the main Tkinter loop."""
         try:
             while True:
                 msg_type, payload = self.msg_queue.get_nowait()
@@ -1629,6 +2069,11 @@ class DownloaderApp:
                     self.log.delete("1.0", tk.END)
                 elif msg_type == "status":
                     self.status_var.set(payload)
+                elif msg_type == "progress":
+                    pct, status_text = payload
+                    self.progress_var.set(min(max(pct, 0.0), 100.0))
+                    self.pct_var.set(f"{pct:.1f}%")
+                    self.status_var.set(status_text)
                 elif msg_type == "log":
                     text, tag = payload
                     self.append_log(text, tag)
@@ -1653,7 +2098,6 @@ class DownloaderApp:
             self.append_log("\n--- Cancelled by User ---\n", "warning")
             return
 
-        # Tier 1: Fatal Error (binary missing/unlaunchable)
         if fatal_lines:
             self.status_var.set("FATAL ERROR: Binary execution failed!")
             self.append_log("\n--- FATAL ERROR: Process Could Not Run ---\n", "fatal")
@@ -1663,29 +2107,27 @@ class DownloaderApp:
             )
             return
 
-        # Tier 2: Simple Error (non-zero exit code)
         if returncode != 0:
             self.status_var.set(f"Error (Exit Code: {returncode}) — Check message or log.")
             self.append_log(f"\n--- Process Exited with Error (Exit Code: {returncode}) ---\n", "error")
             summary = "\n\n".join(error_lines[:4]) if error_lines else (
-                f"yt-dlp exited with code {returncode}.\nPlease check the verbose log for details."
+                f"Operation exited with code {returncode}.\nPlease check the verbose log for details."
             )
             joined_err = "\n".join(error_lines).lower()
             if any(k in joined_err for k in ("could not copy chrome cookie", "dpapi", "failed to decrypt", "cookie database")):
                 summary += (
                     "\n\nTip: Chrome/Edge on Windows may lock or encrypt cookies while open. "
-                    "Close the browser completely, try Firefox, or export a cookies.txt file and select 'Cookies File (.txt)' in Cookies (Auth)."
+                    "Close the browser completely, try Firefox, or export a cookies.txt file in Settings -> Auth & Network."
                 )
             elif any(k in joined_err for k in ("could not authenticate", "nsfw", "age-restricted", "protected", "sign in", "log in", "twitter", "x.com", "guest token")):
                 summary += (
                     "\n\nTip: Twitter/X and login-gated videos often require authentication. "
-                    "Select your logged-in browser or a cookies.txt file in the 'Cookies (Auth)' dropdown above."
+                    "Select your logged-in browser or cookies.txt in Settings -> Auth & Network."
                 )
             elif any(k in joined_err for k in ("timed out", "googlevideo.com", "connectionreseterror", "incompleteread")):
                 summary += (
                     "\n\nTip: Connection to the media CDN timed out repeatedly. "
-                    "Switch 'Network / CDN' to 'YouTube Anti-Stall (IPv4 + HLS m3u8 + 4x Frag)', "
-                    "check if VPN/DPI tools (e.g. GoodbyeDPI/Zapret) are interfering, or click 'Update yt-dlp'."
+                    "Open Settings -> Auth & Network and switch Network / CDN to 'YouTube Anti-Stall (IPv4 + HLS m3u8 + 4x Frag)'."
                 )
             messagebox.showerror(
                 "Error Detected",
@@ -1693,12 +2135,10 @@ class DownloaderApp:
             )
             return
 
-        # Tier 3: Completed with non-fatal warnings/skipped playlist items
         self.progress_var.set(100.0)
         self.pct_var.set("100.0%")
 
         if error_lines:
-            # e.g., playlist succeeded with --ignore-errors where 1 item was private
             self.status_var.set(f"Completed with {len(error_lines)} skipped/non-fatal error(s).")
             self.append_log(f"\n--- Finished with {len(error_lines)} Non-Fatal Error(s) (Exit Code: 0) ---\n", "warning")
             messagebox.showwarning(
@@ -1712,17 +2152,335 @@ class DownloaderApp:
         else:
             if task_type == "update":
                 self.status_var.set("yt-dlp update check completed successfully.")
-                self.append_log("\n--- Update Finished Successfully (Exit Code: 0) ---\n", "success")
+                self.append_log("\n--- yt-dlp Update Finished Successfully (Exit Code: 0) ---\n", "success")
+            elif task_type == "ffmpeg_update":
+                self.status_var.set("FFmpeg & FFprobe updated successfully!")
+                self.append_log("\n--- FFmpeg Update Finished Successfully (Exit Code: 0) ---\n", "success")
             else:
                 self.status_var.set("Download & post-processing completed successfully!")
                 self.append_log("\n--- Finished Successfully (Exit Code: 0) ---\n", "success")
 
+    def open_settings_dialog(self):
+        """Open the dedicated 3-tab Settings modal window (Output & Media, Auth & Network, Advanced & Config)."""
+        dlg = tk.Toplevel(self.root)
+        dlg.title(f"Settings — {APP_NAME} v{APP_VERSION}")
+        dlg.geometry("760x530")
+        dlg.minsize(660, 460)
+        dlg.configure(bg=THEME["bg_app"])
+        dlg.transient(self.root)
+        dlg.grab_set()
+
+        # Header
+        hdr = ttk.Frame(dlg, style="Header.TFrame", padding=(14, 10))
+        hdr.pack(fill=tk.X)
+        ttk.Label(
+            hdr,
+            text="⚙ Application & Downloader Settings",
+            style="HeaderTitle.TLabel",
+            font=("Segoe UI", 11, "bold")
+        ).pack(anchor="w")
+        ttk.Label(
+            hdr,
+            text="Configure output folder, subtitles, thumbnails, cookies, CDN mitigation, and yt-dlp.conf.",
+            style="HeaderSub.TLabel",
+            font=("Segoe UI", 8)
+        ).pack(anchor="w", pady=(2, 0))
+
+        notebook = ttk.Notebook(dlg)
+        notebook.pack(fill=tk.BOTH, expand=True, padx=12, pady=(10, 6))
+
+        # --- TAB 1: Output & Media ---
+        tab_media = ttk.Frame(notebook, padding=12)
+        notebook.add(tab_media, text="Output & Media")
+
+        out_lf = ttk.LabelFrame(tab_media, text="Output Folder", padding=10)
+        out_lf.pack(fill=tk.X, pady=(0, 10))
+        out_row = ttk.Frame(out_lf)
+        out_row.pack(fill=tk.X)
+        ttk.Button(out_row, text="Default", width=8, command=self.reset_output_dir).pack(side=tk.RIGHT, padx=(4, 0))
+        ttk.Button(out_row, text="Open Folder", width=11, command=self.open_output_dir).pack(side=tk.RIGHT, padx=(4, 0))
+        ttk.Button(out_row, text="Browse...", width=9, command=lambda: self.browse_output_dir(parent=dlg)).pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Entry(out_row, textvariable=self.output_dir_var).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        subs_lf = ttk.LabelFrame(tab_media, text="Subtitles", padding=10)
+        subs_lf.pack(fill=tk.X, pady=(0, 10))
+        subs_row1 = ttk.Frame(subs_lf)
+        subs_row1.pack(fill=tk.X, pady=(0, 6))
+        ttk.Checkbutton(subs_row1, text="Embed Subtitles (Default)", variable=self.embed_subs_var).pack(side=tk.LEFT, padx=(0, 16))
+        ttk.Checkbutton(subs_row1, text="Save Subtitle File (.srt)", variable=self.write_subs_var).pack(side=tk.LEFT, padx=(0, 16))
+        ttk.Checkbutton(subs_row1, text="Auto-Subs Fallback", variable=self.auto_subs_var).pack(side=tk.LEFT)
+
+        subs_row2 = ttk.Frame(subs_lf)
+        subs_row2.pack(fill=tk.X)
+        ttk.Label(subs_row2, text="Subtitle Languages (yt-dlp --sub-langs):").pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Entry(subs_row2, textvariable=self.sub_langs_var, width=24).pack(side=tk.LEFT)
+
+        thumb_lf = ttk.LabelFrame(tab_media, text="Thumbnails", padding=10)
+        thumb_lf.pack(fill=tk.X)
+        ttk.Checkbutton(
+            thumb_lf,
+            text="Embed Thumbnail in Media (--embed-thumbnail)",
+            variable=self.embed_thumb_var
+        ).pack(anchor="w", pady=(0, 4))
+        ttk.Checkbutton(
+            thumb_lf,
+            text="Save Thumbnail File (.png — same folder as video)",
+            variable=self.write_thumb_var
+        ).pack(anchor="w")
+
+        # --- TAB 2: Auth & Network ---
+        tab_net = ttk.Frame(notebook, padding=12)
+        notebook.add(tab_net, text="Auth & Network")
+
+        cook_lf = ttk.LabelFrame(tab_net, text="Cookies (Authentication for Twitter/X, Bilibili & Login-Gated Media)", padding=10)
+        cook_lf.pack(fill=tk.X, pady=(0, 10))
+        cook_row = ttk.Frame(cook_lf)
+        cook_row.pack(fill=tk.X)
+
+        self.btn_browse_cookies = ttk.Button(
+            cook_row,
+            text="Browse .txt...",
+            width=13,
+            command=lambda: self.browse_cookies_file(parent=dlg),
+            state=tk.DISABLED
+        )
+        self.btn_browse_cookies.pack(side=tk.RIGHT, padx=(5, 0))
+
+        cook_combo = ttk.Combobox(
+            cook_row,
+            textvariable=self.cookies_mode_var,
+            values=[
+                "None",
+                "Browser: Chrome",
+                "Browser: Edge",
+                "Browser: Firefox",
+                "Browser: Brave",
+                "Browser: Opera",
+                "Browser: Vivaldi",
+                "Cookies File (.txt)",
+            ],
+            state="readonly",
+            width=22
+        )
+        cook_combo.pack(side=tk.LEFT, padx=(0, 6))
+        cook_combo.bind("<<ComboboxSelected>>", self.on_cookies_mode_changed)
+
+        self.cookies_file_entry = ttk.Entry(cook_row, textvariable=self.cookies_file_var, state=tk.DISABLED)
+        self.cookies_file_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.on_cookies_mode_changed()
+
+        cook_tip = ttk.Label(
+            cook_lf,
+            text="Tip: On Windows, Chrome/Edge lock cookies while open. Close Chrome/Edge, use Firefox, or export a Netscape cookies.txt file.",
+            font=("Segoe UI", 8),
+            foreground=THEME["fg_muted"],
+            justify=tk.LEFT
+        )
+        cook_tip.pack(anchor="w", fill=tk.X, pady=(6, 0))
+        cook_lf.bind("<Configure>", lambda e: cook_tip.config(wraplength=max(260, e.width - 24)))
+
+        net_lf = ttk.LabelFrame(tab_net, text="Network / CDN Timeout Mitigation", padding=10)
+        net_lf.pack(fill=tk.X)
+        net_row = ttk.Frame(net_lf)
+        net_row.pack(fill=tk.X)
+        ttk.Combobox(
+            net_row,
+            textvariable=self.net_mode_var,
+            values=[
+                "Recommended (Force IPv4 + Chunked CDN)",
+                "YouTube Anti-Stall (IPv4 + HLS m3u8 + 4x Frag)",
+                "Standard (OS Default IPv4/IPv6)",
+                "Force IPv6 Only (-6)",
+            ],
+            state="readonly",
+            width=42
+        ).pack(side=tk.LEFT, padx=(0, 12))
+        ttk.Checkbutton(
+            net_row,
+            text="Auto-Switch to HLS if CDN Times Out",
+            variable=self.auto_fallback_var
+        ).pack(side=tk.LEFT)
+
+        net_tip = ttk.Label(
+            net_lf,
+            text="Recommended mode forces IPv4 (-4), 2M YouTube HTTP chunking, and 4x concurrent fragments. Auto-Switch retries via segmented HLS m3u8 after 2 consecutive Read timed out stalls.",
+            font=("Segoe UI", 8),
+            foreground=THEME["fg_muted"],
+            justify=tk.LEFT
+        )
+        net_tip.pack(anchor="w", fill=tk.X, pady=(6, 0))
+        net_lf.bind("<Configure>", lambda e: net_tip.config(wraplength=max(260, e.width - 24)))
+
+        # --- TAB 3: Advanced & Config ---
+        tab_adv = ttk.Frame(notebook, padding=12)
+        notebook.add(tab_adv, text="Advanced & Config")
+
+        syn_lf = ttk.LabelFrame(tab_adv, text="Extra Custom yt-dlp Syntax", padding=10)
+        syn_lf.pack(fill=tk.X, pady=(0, 10))
+        syn_row = ttk.Frame(syn_lf)
+        syn_row.pack(fill=tk.X)
+        ttk.Button(syn_row, text="Clear", width=8, command=lambda: self.custom_syntax_var.set("")).pack(side=tk.RIGHT, padx=(5, 0))
+        ttk.Entry(syn_row, textvariable=self.custom_syntax_var).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        syn_tip = ttk.Label(
+            syn_lf,
+            text="Extra flags typed here are appended to every download (e.g. --playlist-items 1-5 or --limit-rate 5M).",
+            font=("Segoe UI", 8),
+            foreground=THEME["fg_muted"],
+            justify=tk.LEFT
+        )
+        syn_tip.pack(anchor="w", fill=tk.X, pady=(6, 0))
+        syn_lf.bind("<Configure>", lambda e: syn_tip.config(wraplength=max(260, e.width - 24)))
+
+        conf_lf = ttk.LabelFrame(tab_adv, text="Logging & yt-dlp.conf", padding=10)
+        conf_lf.pack(fill=tk.X, pady=(0, 10))
+        conf_row = ttk.Frame(conf_lf)
+        conf_row.pack(fill=tk.X)
+        ttk.Checkbutton(conf_row, text="Verbose Output (-v / Thorough Log)", variable=self.verbose_var).pack(side=tk.LEFT, padx=(0, 16))
+        ttk.Checkbutton(conf_row, text="Use yt-dlp.conf", variable=self.use_conf_var).pack(side=tk.LEFT, padx=(0, 12))
+        ttk.Button(conf_row, text="Edit yt-dlp.conf...", command=self.open_config_editor).pack(side=tk.LEFT)
+
+        tools_lf = ttk.LabelFrame(tab_adv, text="Diagnostics & Utilities", padding=10)
+        tools_lf.pack(fill=tk.X)
+        ttk.Button(
+            tools_lf,
+            text="🩺 Run Self-Diagnostic",
+            command=lambda: self.run_self_diagnostics(startup=False)
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(
+            tools_lf,
+            text="🌐 Supported Sites Explorer (1,740+)",
+            command=self.show_supported_sites_dialog
+        ).pack(side=tk.LEFT)
+
+        # Footer Buttons
+        footer = ttk.Frame(dlg, padding=(12, 8))
+        footer.pack(fill=tk.X)
+
+        def reset_all_defaults():
+            if messagebox.askyesno("Reset Settings", "Reset all GUI settings to defaults?", parent=dlg):
+                defs = self.get_default_settings()
+                self.output_dir_var.set(defs["output_dir"])
+                self.embed_subs_var.set(defs["embed_subs"])
+                self.write_subs_var.set(defs["write_subs"])
+                self.auto_subs_var.set(defs["auto_subs"])
+                self.sub_langs_var.set(defs["sub_langs"])
+                self.embed_thumb_var.set(defs["embed_thumb"])
+                self.write_thumb_var.set(defs["write_thumb"])
+                self.cookies_mode_var.set(defs["cookies_mode"])
+                self.cookies_file_var.set(defs["cookies_file"])
+                self.net_mode_var.set(defs["net_mode"])
+                self.auto_fallback_var.set(defs["auto_fallback"])
+                self.custom_syntax_var.set(defs["custom_syntax"])
+                self.verbose_var.set(defs["verbose"])
+                self.use_conf_var.set(defs["use_conf"])
+                self.on_cookies_mode_changed()
+
+        def save_and_close():
+            self.save_settings()
+            self.update_settings_summary()
+            dlg.destroy()
+
+        ttk.Button(footer, text="Reset Defaults", command=reset_all_defaults).pack(side=tk.LEFT)
+        ttk.Button(footer, text="Save & Close", style="Primary.TButton", command=save_and_close).pack(side=tk.RIGHT)
+        dlg.protocol("WM_DELETE_WINDOW", save_and_close)
+
+    def show_about_dialog(self):
+        """Display the dedicated About page with creator credits and upstream dependencies."""
+        dlg = tk.Toplevel(self.root)
+        dlg.title(f"About — {APP_NAME} v{APP_VERSION}")
+        dlg.geometry("680x550")
+        dlg.minsize(600, 480)
+        dlg.configure(bg=THEME["bg_app"])
+        dlg.transient(self.root)
+
+        hdr = ttk.Frame(dlg, style="Header.TFrame", padding=(16, 12))
+        hdr.pack(fill=tk.X)
+        if self.header_logo_photo is not None:
+            ttk.Label(hdr, image=self.header_logo_photo, style="HeaderTitle.TLabel").pack(side=tk.LEFT, padx=(0, 12))
+        h_text = ttk.Frame(hdr, style="Header.TFrame")
+        h_text.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Label(
+            h_text,
+            text=f"{APP_NAME} v{APP_VERSION} (Portable)",
+            style="HeaderTitle.TLabel",
+            font=("Segoe UI", 12, "bold")
+        ).pack(anchor="w")
+        ttk.Label(
+            h_text,
+            text=f"Created & Maintained by @{APP_AUTHOR}  •  Release {APP_RELEASE_DATE}",
+            style="HeaderSub.TLabel",
+            font=("Segoe UI", 9)
+        ).pack(anchor="w", pady=(2, 0))
+
+        body = ttk.Frame(dlg, style="Card.TFrame", padding=14)
+        body.pack(fill=tk.BOTH, expand=True, padx=14, pady=(12, 6))
+
+        def add_link(parent_frame, text, url):
+            lbl = tk.Label(
+                parent_frame,
+                text=text,
+                bg=THEME["bg_card"],
+                fg=THEME["primary"],
+                font=("Segoe UI", 9, "underline"),
+                cursor="hand2",
+                anchor="w"
+            )
+            lbl.pack(anchor="w")
+            lbl.bind("<Button-1>", lambda e: webbrowser.open(url))
+            return lbl
+
+        ttk.Label(
+            body,
+            text="A clean, portable Windows GUI wrapper built around the yt-dlp engine.",
+            style="Card.TLabel",
+            font=("Segoe UI", 9, "bold")
+        ).pack(anchor="w", pady=(0, 4))
+        add_link(body, f"Project GitHub: {APP_REPO_URL}", APP_REPO_URL)
+
+        ttk.Separator(body, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=10)
+
+        ttk.Label(
+            body,
+            text="Credits & Upstream Dependencies",
+            style="Card.TLabel",
+            font=("Segoe UI", 10, "bold")
+        ).pack(anchor="w", pady=(0, 6))
+
+        credits = [
+            ("yt-dlp", "Core video/audio extraction & download engine", "https://github.com/yt-dlp/yt-dlp"),
+            ("FFmpeg & yt-dlp/FFmpeg-Builds", "Video/audio merging, MP4/MP3 conversion, subtitle & thumbnail embedding", "https://github.com/yt-dlp/FFmpeg-Builds"),
+            ("QuickJS-NG", "Standalone JavaScript runtime for yt-dlp-ejs YouTube challenges", "https://github.com/quickjs-ng/quickjs"),
+            ("Python & Tkinter", "Cross-platform GUI runtime", "https://www.python.org"),
+            ("PyInstaller", "Portable Windows single-file executable bundler", "https://pyinstaller.org"),
+        ]
+        for name, role, url in credits:
+            row = ttk.Frame(body, style="CardInner.TFrame")
+            row.pack(fill=tk.X, pady=3)
+            ttk.Label(row, text=f"• {name} — {role}", style="Card.TLabel", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+            add_link(row, f"   {url}", url)
+
+        footer = ttk.Frame(dlg, padding=(14, 8))
+        footer.pack(fill=tk.X)
+        ttk.Button(
+            footer,
+            text="Open GitHub Repo",
+            style="Accent.TButton",
+            command=lambda: webbrowser.open(APP_REPO_URL)
+        ).pack(side=tk.LEFT)
+        ttk.Button(
+            footer,
+            text="View Changelog",
+            command=self.show_changelog_dialog
+        ).pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Button(footer, text="Close", style="Primary.TButton", command=dlg.destroy).pack(side=tk.RIGHT)
+
     def show_supported_sites_dialog(self):
-        """Dialog to browse & search all 1,744+ websites supported by yt-dlp (including Bilibili, YouTube, etc.)."""
+        """Dialog to browse & search all 1,744+ websites supported by yt-dlp."""
         dlg = tk.Toplevel(self.root)
         dlg.title(f"Supported Websites & Apps Explorer — {APP_NAME}")
         dlg.geometry("760x540")
         dlg.minsize(640, 420)
+        dlg.configure(bg=THEME["bg_app"])
         dlg.transient(self.root)
 
         top = ttk.Frame(dlg, padding=(12, 8))
@@ -1737,8 +2495,9 @@ class DownloaderApp:
         hdr_lbl.pack(anchor="w", fill=tk.X)
         tip_lbl = ttk.Label(
             top,
-            text="Tip for Twitter/X, Bilibili & Member Videos: Use the 'Cookies (Auth)' dropdown in the main window (Browser or cookies.txt) when a post or high-res stream requires login.",
+            text="Tip for Twitter/X, Bilibili & Member Videos: Open Settings -> Auth & Network to select Browser or cookies.txt authentication.",
             font=("Segoe UI", 8),
+            foreground=THEME["fg_muted"],
             justify=tk.LEFT
         )
         tip_lbl.pack(anchor="w", fill=tk.X, pady=(2, 6))
@@ -1756,13 +2515,17 @@ class DownloaderApp:
         ttk.Label(search_row, textvariable=count_var, font=("Segoe UI", 8, "bold")).pack(side=tk.RIGHT, padx=(8, 0))
         ttk.Label(search_row, text="Filter / Search Site:").pack(side=tk.LEFT, padx=(0, 6))
         search_var = tk.StringVar(value="")
-        search_entry = ttk.Entry(search_row, textvariable=search_var)
-        search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Entry(search_row, textvariable=search_var).pack(side=tk.LEFT, fill=tk.X, expand=True)
 
         body = ttk.Frame(dlg, padding=(12, 4))
         body.pack(fill=tk.BOTH, expand=True)
 
-        site_text = scrolledtext.ScrolledText(body, font=("Consolas", 9))
+        site_text = scrolledtext.ScrolledText(
+            body,
+            font=("Consolas", 9),
+            bg=THEME["console_bg"],
+            fg=THEME["console_fg"]
+        )
         site_text.pack(fill=tk.BOTH, expand=True)
 
         all_extractors = []
@@ -1795,8 +2558,7 @@ class DownloaderApp:
                     creationflags=creationflags,
                     timeout=15
                 )
-                lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
-                all_extractors = lines
+                all_extractors = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
             except Exception as e:
                 all_extractors = [f"Error loading extractors: {e}"]
             dlg.after(0, render_filter)
@@ -1811,7 +2573,7 @@ class DownloaderApp:
         ttk.Button(footer, text="Filter: YouTube", command=lambda: search_var.set("youtube")).pack(side=tk.LEFT, padx=(0, 5))
         ttk.Button(footer, text="Filter: TikTok / Twitch", command=lambda: search_var.set("tiktok")).pack(side=tk.LEFT, padx=(0, 5))
         ttk.Button(footer, text="Show All", command=lambda: search_var.set("")).pack(side=tk.LEFT)
-        ttk.Button(footer, text="Close", command=dlg.destroy).pack(side=tk.RIGHT)
+        ttk.Button(footer, text="Close", style="Primary.TButton", command=dlg.destroy).pack(side=tk.RIGHT)
 
     def open_config_editor(self):
         """Open an in-app modal editor to view/edit/reset yt-dlp.conf."""
@@ -1819,6 +2581,7 @@ class DownloaderApp:
         editor.title("Manage Custom Configuration (yt-dlp.conf)")
         editor.geometry("740x520")
         editor.minsize(600, 400)
+        editor.configure(bg=THEME["bg_app"])
         editor.transient(self.root)
         editor.grab_set()
 
@@ -1835,6 +2598,7 @@ class DownloaderApp:
             top_info,
             text="Add any persistent custom yt-dlp options below (one option per line, '#' for comments).",
             font=("Segoe UI", 8),
+            foreground=THEME["fg_muted"],
             justify=tk.LEFT
         )
         desc_lbl.pack(anchor="w", fill=tk.X, pady=(2, 0))
@@ -1894,7 +2658,7 @@ class DownloaderApp:
             except Exception as e:
                 messagebox.showerror("Error", f"Could not open external editor:\n{e}", parent=editor)
 
-        ttk.Button(btn_bar, text="Save & Close", command=save_conf).pack(side=tk.RIGHT, padx=(5, 0))
+        ttk.Button(btn_bar, text="Save & Close", style="Primary.TButton", command=save_conf).pack(side=tk.RIGHT, padx=(5, 0))
         ttk.Button(btn_bar, text="Cancel", command=editor.destroy).pack(side=tk.RIGHT)
         ttk.Button(btn_bar, text="Reset to Default", command=reset_conf).pack(side=tk.LEFT)
         ttk.Button(btn_bar, text="Open in External Editor", command=open_external).pack(side=tk.LEFT, padx=(6, 0))
@@ -1904,29 +2668,38 @@ class DownloaderApp:
         dlg = tk.Toplevel(self.root)
         dlg.title(f"Changelog & Version Info — {APP_NAME} v{APP_VERSION}")
         dlg.geometry("760x540")
+        dlg.configure(bg=THEME["bg_app"])
         dlg.transient(self.root)
 
-        header = ttk.Frame(dlg, padding=(12, 8))
+        header = ttk.Frame(dlg, style="Header.TFrame", padding=(12, 8))
         header.pack(fill=tk.X)
         if self.header_logo_photo is not None:
-            ttk.Label(header, image=self.header_logo_photo).pack(side=tk.LEFT, padx=(0, 10))
-        h_text = ttk.Frame(header)
+            ttk.Label(header, image=self.header_logo_photo, style="HeaderTitle.TLabel").pack(side=tk.LEFT, padx=(0, 10))
+        h_text = ttk.Frame(header, style="Header.TFrame")
         h_text.pack(side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Label(
             h_text,
             text=f"{APP_NAME} v{APP_VERSION} (Release Date: {APP_RELEASE_DATE})",
+            style="HeaderTitle.TLabel",
             font=("Segoe UI", 11, "bold")
         ).pack(anchor="w")
         ttk.Label(
             h_text,
             text="Portable Windows Edition • Priority Target: Windows 10 & Windows 11 (64-bit)",
+            style="HeaderSub.TLabel",
             font=("Segoe UI", 9)
         ).pack(anchor="w", pady=(2, 0))
 
-        body = ttk.Frame(dlg, padding=(12, 4))
+        body = ttk.Frame(dlg, padding=(12, 8))
         body.pack(fill=tk.BOTH, expand=True)
 
-        changelog_view = scrolledtext.ScrolledText(body, font=("Consolas", 9), wrap=tk.WORD)
+        changelog_view = scrolledtext.ScrolledText(
+            body,
+            font=("Consolas", 9),
+            wrap=tk.WORD,
+            bg=THEME["console_bg"],
+            fg=THEME["console_fg"]
+        )
         changelog_view.pack(fill=tk.BOTH, expand=True)
 
         changelog_path = get_resource_path("CHANGELOG.md")
@@ -1943,7 +2716,7 @@ class DownloaderApp:
 
         footer = ttk.Frame(dlg, padding=(12, 8))
         footer.pack(fill=tk.X)
-        ttk.Button(footer, text="Close", command=dlg.destroy).pack(side=tk.RIGHT)
+        ttk.Button(footer, text="Close", style="Primary.TButton", command=dlg.destroy).pack(side=tk.RIGHT)
 
     def open_tutorial_file(self, parent=None):
         """Ensure HOW_TO_USE.txt exists next to the app and open it in the default text editor."""
@@ -1969,22 +2742,25 @@ class DownloaderApp:
         dlg.title(f"Quick Start & Tutorial — {APP_NAME} v{APP_VERSION}")
         dlg.geometry("780x580")
         dlg.minsize(640, 440)
+        dlg.configure(bg=THEME["bg_app"])
         dlg.transient(self.root)
 
-        header = ttk.Frame(dlg, padding=(12, 8))
+        header = ttk.Frame(dlg, style="Header.TFrame", padding=(12, 8))
         header.pack(fill=tk.X)
         if self.header_logo_photo is not None:
-            ttk.Label(header, image=self.header_logo_photo).pack(side=tk.LEFT, padx=(0, 10))
-        h_text = ttk.Frame(header)
+            ttk.Label(header, image=self.header_logo_photo, style="HeaderTitle.TLabel").pack(side=tk.LEFT, padx=(0, 10))
+        h_text = ttk.Frame(header, style="Header.TFrame")
         h_text.pack(side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Label(
             h_text,
             text="How to Use Video Downloader GUI — Quick Start & Recipes",
+            style="HeaderTitle.TLabel",
             font=("Segoe UI", 11, "bold")
         ).pack(anchor="w")
         sub_lbl = ttk.Label(
             h_text,
-            text="Press F1 anytime to open this guide, or read HOW_TO_USE.txt next to yt-dlp-gui.exe.",
+            text="Press F1 anytime for Tutorial, Ctrl+, for Settings, or open HOW_TO_USE.txt in Notepad.",
+            style="HeaderSub.TLabel",
             font=("Segoe UI", 9),
             justify=tk.LEFT
         )
@@ -1994,10 +2770,16 @@ class DownloaderApp:
             lambda e: sub_lbl.config(wraplength=max(260, e.width - 10))
         )
 
-        body = ttk.Frame(dlg, padding=(12, 4))
+        body = ttk.Frame(dlg, padding=(12, 8))
         body.pack(fill=tk.BOTH, expand=True)
 
-        tutorial_view = scrolledtext.ScrolledText(body, font=("Consolas", 9), wrap=tk.WORD)
+        tutorial_view = scrolledtext.ScrolledText(
+            body,
+            font=("Consolas", 9),
+            wrap=tk.WORD,
+            bg=THEME["console_bg"],
+            fg=THEME["console_fg"]
+        )
         tutorial_view.pack(fill=tk.BOTH, expand=True)
 
         tutorial_path = get_resource_path("HOW_TO_USE.txt")
@@ -2017,18 +2799,20 @@ class DownloaderApp:
         ttk.Button(
             footer,
             text="Open HOW_TO_USE.txt in Notepad",
+            style="Accent.TButton",
             command=lambda: self.open_tutorial_file(parent=dlg)
         ).pack(side=tk.LEFT)
-        ttk.Button(footer, text="Close", command=dlg.destroy).pack(side=tk.RIGHT)
+        ttk.Button(footer, text="Close", style="Primary.TButton", command=dlg.destroy).pack(side=tk.RIGHT)
 
     def on_close(self):
         if self.is_running:
             if not messagebox.askyesno(
-                "Download in Progress",
+                "Task in Progress",
                 "A download or update process is still running.\nDo you want to terminate it and exit?"
             ):
                 return
             self.cancel_task()
+        self.save_settings()
         self.root.destroy()
 
 

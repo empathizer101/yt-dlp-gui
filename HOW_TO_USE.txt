@@ -1,13 +1,13 @@
 ================================================================================
-  VIDEO DOWNLOADER GUI (yt-dlp-gui v1.2.5) - QUICK START & TUTORIAL GUIDE
+  VIDEO DOWNLOADER GUI (yt-dlp-gui v1.3.0) - QUICK START & TUTORIAL GUIDE
 ================================================================================
 
-Welcome! This is a 100% PORTABLE Windows video & music downloader built on top
-of yt-dlp, FFmpeg, FFprobe, and QuickJS-NG. No installation is required --
-simply keep these files in any folder (or USB drive) and run yt-dlp-gui.exe.
+Welcome! This is a 100% PORTABLE Windows video & music downloader created by
+@empathizer101 (https://github.com/empathizer101/yt-dlp-gui) and powered by
+yt-dlp, FFmpeg, FFprobe, and QuickJS-NG. No installation is required -- simply
+keep these files in any folder (or USB drive) and run yt-dlp-gui.exe.
 
-Tip: Press F1 inside the app at any time to view this guide, or open
-     HOW_TO_USE.txt directly in Notepad.
+Shortcuts: Press F1 for Tutorial, or Ctrl+, to open Settings anytime.
 
 --------------------------------------------------------------------------------
 1. PORTABLE FOLDER OVERVIEW
@@ -15,28 +15,38 @@ Tip: Press F1 inside the app at any time to view this guide, or open
 Inside your portable folder, you will find:
   * yt-dlp-gui.exe    -> Main application (double-click to launch).
   * yt-dlp-download\  -> Default folder where downloaded videos/audio go.
+  * gui-settings.json -> Auto-saved GUI preferences (output, subs, cookies, CDN).
   * yt-dlp.conf       -> Custom configuration file for persistent yt-dlp flags.
   * HOW_TO_USE.txt    -> This quick-start tutorial & recipe manual.
   * CHANGELOG.md      -> Version history & update notes.
+  * README.md         -> GitHub documentation & credits.
 
 Bundled inside yt-dlp-gui.exe (zero external setup needed):
-  * yt-dlp.exe (2026.11.23)  : Core downloader supporting 1,740+ websites.
-  * FFmpeg & FFprobe         : Merges 2K/4K streams, converts MP3/MP4, embeds subs.
-  * QuickJS-NG (qjs.exe)     : Solves YouTube JavaScript challenges automatically.
+  * yt-dlp.exe        : Core downloader supporting 1,740+ websites.
+  * FFmpeg & FFprobe  : Merges 2K/4K streams, converts MP3/MP4, embeds subs.
+  * QuickJS-NG (qjs)  : Solves YouTube JavaScript challenges automatically.
 
 --------------------------------------------------------------------------------
-2. QUICK START (4 SIMPLE STEPS)
+2. STREAMLINED HOME SCREEN & MENU BAR (v1.3.0)
 --------------------------------------------------------------------------------
-  Step 1: Copy a video or playlist link from your browser and click [Paste]
-          next to "Video / Playlist URL".
+The front screen keeps only what you need for fast downloads:
+  Step 1: Copy a video or playlist URL and click [Paste] next to
+          "Video / Playlist URL".
   Step 2: Pick a format from "Download Mode"
           (Default: "Video MP4 (Compatible H.264/AAC - Recommended)").
-  Step 3: Click [▶ Start Download / Execute] and watch the progress bar and
-          live verbose log.
-  Step 4: When finished, click [Open Folder] to open yt-dlp-download\ directly!
+          Optionally check [x] Download Entire Playlist.
+  Step 3: Check the "Active Settings" bar (or click [⚙ Settings...] / Ctrl+,
+          to customize Output Folder, Subtitles, Thumbnails, Cookies, or CDN).
+  Step 4: Click [▶ Start Download] and watch the progress bar & verbose log.
+  Step 5: Click [Open Folder] to open your downloaded files!
+
+Menu Bar:
+  * File  -> Open Download Folder, Change Output Folder, Edit yt-dlp.conf, Settings.
+  * Tools -> Update yt-dlp, Update FFmpeg, Run Self-Diagnostic, Supported Sites.
+  * Help  -> Quick Start & Tutorial (F1), Changelog, About yt-dlp-gui.
 
 --------------------------------------------------------------------------------
-3. COMMON RECIPES (STEP-BY-STEP)
+3. COMMON RECIPES & SETTINGS TABS
 --------------------------------------------------------------------------------
 
 [A] STANDARD MP4, 2K (1440p) & 4K (2160p) VIDEOS
@@ -46,109 +56,60 @@ Bundled inside yt-dlp-gui.exe (zero external setup needed):
        - Video 4K / 2160p (MP4) or (MKV - Best VP9/AV1) : Ultra HD 4K.
        - Video 2K / 1440p (MP4)                         : Quad HD 2K.
        - Video 1080p / 720p / 480p / 360p (MP4)         : Specific resolution.
-  3. Click [▶ Start Download / Execute]. FFmpeg automatically merges the video
-     and audio streams into one clean file.
+  3. Click [▶ Start Download]. FFmpeg merges video & audio automatically.
 
 [B] MUSIC / AUDIO-ONLY DOWNLOADS (BEST QUALITY MP3, M4A, FLAC, WAV)
-  1. Paste a music video or track URL.
-  2. In "Download Mode", choose one of:
-       - Audio Only - MP3 (Best Quality 320k / VBR 0) : Best compatibility.
-       - Audio Only - M4A / AAC (Best Quality)        : Great for Apple/phones.
-       - Audio Only - FLAC (Lossless Music)           : Studio lossless audio.
-       - Audio Only - WAV (Uncompressed)              : Raw PCM audio.
-  3. Cover art thumbnails and title metadata are embedded automatically when
-     "Embed Thumbnail" is checked.
+  Choose an Audio Only mode in "Download Mode":
+    - Audio Only - MP3 (Best Quality 320k / VBR 0) : Best compatibility.
+    - Audio Only - M4A / AAC (Best Quality)        : Great for Apple/phones.
+    - Audio Only - FLAC (Lossless Music)           : Studio lossless audio.
+    - Audio Only - WAV (Uncompressed)              : Raw PCM audio.
+  Cover art thumbnails and title metadata are embedded automatically when
+  "Embed Thumbnail" is enabled in Settings -> Output & Media.
 
 [C] DOWNLOADING ENTIRE PLAYLISTS (VIDEO OR MUSIC)
-  You have two easy ways to download every item in a YouTube/Bilibili playlist:
-    Option 1: Choose a "Playlist - ..." preset from "Download Mode"
-              (supports Video MP4, 4K, 2K, 1080p, 720p, Audio MP3, Audio M4A).
-    Option 2: Pick ANY video or audio mode and check:
-              [x] Download Entire Playlist (--yes-playlist)
-  * Playlist files are automatically organized inside a subfolder:
+  * Option 1: Choose any "Playlist - ..." preset from "Download Mode".
+  * Option 2: Pick ANY video or audio mode and check [x] Download Entire Playlist.
+  * Playlist files are organized automatically inside:
       yt-dlp-download\<Playlist Name>\01 - <Video Title>.<ext>
-  * Unavailable/private items in a playlist are skipped so the rest finish.
 
-[D] SUBTITLES & THUMBNAILS
-  Under "Subtitles":
-    * [x] Embed Subtitles (Default) : Checked by default (uncheck anytime).
-    * [ ] Save Subtitle File (.srt) : Saves an external .srt subtitle file in
-                                      the same folder as the video.
-    * [ ] Auto-Subs Fallback        : Also fetches auto-generated captions if
-                                      official subtitles are unavailable.
-    * Sub Lang: en.*,en             : Default English. Change to e.g. "en.*,id.*"
-                                      for multiple languages, or "all" for all.
-  Under "Thumbnails":
-    * [x] Embed Thumbnail in Media  : Embeds artwork inside MP4/MKV/MP3/M4A.
-    * [ ] Save Thumbnail File (.png): Downloads a standalone .png image file
-                                      into the exact same folder as the video.
+[D] SETTINGS TAB 1: OUTPUT & MEDIA (Ctrl+,)
+  * Output Folder : Choose any save directory or reset to .\yt-dlp-download.
+  * Subtitles     : [x] Embed Subtitles (default English: en.*,en),
+                    [ ] Save Subtitle File (.srt), [ ] Auto-Subs Fallback.
+  * Thumbnails    : [x] Embed Thumbnail in Media,
+                    [ ] Save Thumbnail File (.png — same folder as video).
 
-[E] TWITTER / X (x.com), BILIBILI & LOGIN-GATED / AGE-RESTRICTED VIDEOS
-  Public posts usually download without cookies. If Twitter/X, Bilibili
-  (1080p60/4K), or YouTube says "Could not authenticate you", "NSFW",
-  "Sign in", or "Protected":
-    1. Log into the website in your desktop web browser first.
-    2. In the app's "Cookies (Auth)" row, select your browser
-       (e.g., "Browser: Firefox", "Browser: Chrome", or "Browser: Edge").
-    3. Re-run the download.
-
-  *** Windows Chrome / Edge Cookie-Lock Tip ***
-  On Windows, Chrome and Edge lock/encrypt their cookie database while open.
-  If you see "Could not copy Chrome cookie database" or "DPAPI" errors:
-    - Close all Chrome/Edge windows completely and retry, OR
-    - Log into the site in Firefox and choose "Browser: Firefox", OR
-    - Export cookies using a browser extension ("Get cookies.txt LOCALLY"),
-      pick "Cookies File (.txt)" in "Cookies (Auth)", and click [Browse .txt...].
-
-[F] CUSTOM YT-DLP SYNTAX & DIRECT CLI COMMANDS
-  Use the "Custom yt-dlp Syntax" box in two ways:
-    1. Append extra flags to ANY preset above:
-         --playlist-items 1-5                   (only download items 1 to 5)
-         --limit-rate 5M                        (cap download speed to 5 MB/s)
-         --split-chapters                       (split video by chapters)
-         --download-sections "*00:01:00-00:02:30" (download a time clip)
-    2. Run raw yt-dlp commands directly:
-         Select "Custom / Direct CLI Command" in Download Mode, then type flags
-         and/or URLs directly, e.g.:
-           -F https://www.youtube.com/watch?v=...   (list all available formats)
-
-[G] PERSISTENT SETTINGS WITH yt-dlp.conf
-  * Click [Edit yt-dlp.conf] to customize persistent flags (like --continue,
-    --no-overwrites, default --sub-langs, or proxy settings).
-  * Uncheck [ ] Use yt-dlp.conf anytime to run without reading yt-dlp.conf.
-
-[H] YOUTUBE SLOW DOWNLOADS / "READ TIMED OUT" CDN MITIGATION
-  If a YouTube download starts and then stalls with:
-    "HTTPSConnectionPool(host='...googlevideo.com'): Read timed out"
-  this is usually caused by regional ISP IPv6 routing or YouTube's TVHTML5
-  CDN throttling large unchunked HTTPS streams (your DNS/internet is fine).
-  How the app handles this automatically:
-    1. "Recommended (Force IPv4 + Chunked CDN)" is enabled by default (-4,
+[E] SETTINGS TAB 2: AUTH & NETWORK (TWITTER/X, BILIBILI & YOUTUBE CDN)
+  1. Cookies (Auth):
+     Public posts usually work without cookies. For Twitter/X (x.com),
+     Bilibili (1080p60/4K), or age-restricted/member videos, pick your browser
+     (Chrome, Edge, Firefox, Brave, Opera, Vivaldi) or a Netscape cookies.txt.
+     * Windows Chrome/Edge Cookie-Lock Tip: Close Chrome/Edge completely,
+       use Firefox, or export a Netscape cookies.txt file.
+  2. Network / CDN Timeout Mitigation:
+     - "Recommended (Force IPv4 + Chunked CDN)" is enabled by default (-4,
        2M HTTP chunking, 4x concurrent fragments, 20s socket timeout, backoff).
-    2. With [x] Auto-Switch to HLS if CDN Times Out checked, 2 consecutive
+     - With [x] Auto-Switch to HLS if CDN Times Out checked, 2 consecutive
        timeout stalls automatically switch to segmented HLS (m3u8) streams.
-    3. You can also select "YouTube Anti-Stall (IPv4 + HLS m3u8 + 4x Frag)"
-       directly in the "Network / CDN" dropdown for instant HLS downloading.
+     - Or pick "YouTube Anti-Stall (IPv4 + HLS m3u8 + 4x Frag)" directly.
+
+[F] SETTINGS TAB 3: ADVANCED & CONFIG
+  * Extra Custom yt-dlp Syntax: Append flags to every download (or select
+    "Custom / Direct CLI Command" on the Home screen to type raw commands).
+  * Verbose Output (-v): Checked by default for thorough debugging logs.
+  * Use yt-dlp.conf & [Edit yt-dlp.conf...]: Manage persistent CLI options.
+  * Diagnostics & Utilities: Run Self-Diagnostic or search 1,740+ sites.
 
 --------------------------------------------------------------------------------
-4. UPDATING, DIAGNOSTICS & KEYBOARD SHORTCUTS
+4. BUILT-IN ENGINE UPDATERS & CREDITS
 --------------------------------------------------------------------------------
-  * [↻ Update yt-dlp] : Updates yt-dlp.exe to the newest release. In portable
-                        mode, yt-dlp.exe is copied next to yt-dlp-gui.exe so
-                        updates persist permanently across restarts.
-  * [🩺 Diagnostic]   : Runs a quick health check on yt-dlp.exe, FFmpeg,
-                        FFprobe, QuickJS-NG, yt-dlp.conf, and folder permissions:
-                          [OK]      = Ready
-                          [WARNING] = Optional helper missing (non-fatal)
-                          [ERROR]   = Fixable issue (e.g. unwritable folder)
-                          [FATAL]   = Core yt-dlp.exe missing
-  * [🌐 Sites]        : Search all 1,740+ supported sites (Twitter/X, Bilibili,
-                        YouTube, TikTok, Twitch, SoundCloud, etc.).
-  * [📋 Changelog]    : View release history and bundled tool versions.
-  * [⏹ Cancel / Stop] : Safely terminates the active download & FFmpeg tasks.
-  * [Verbose Output]  : Checked by default (-v) to show full debug details.
-                        Use [Copy Log] to copy full diagnostics for sharing.
-  * Keyboard Shortcut : Press F1 anywhere in the main window to open Tutorial.
+  * [↻ Update yt-dlp] : Updates yt-dlp.exe persistently next to the app.
+  * [↻ Update FFmpeg] : Checks yt-dlp/FFmpeg-Builds for the latest win64-gpl
+                        FFmpeg & FFprobe builds, downloads with progress, and
+                        updates ./ffmpeg/ while preserving QuickJS (qjs.exe).
+  * [ℹ About]         : View creator credits (@empathizer101) and links to
+                        yt-dlp, FFmpeg, QuickJS-NG, Python, and PyInstaller.
 
 ================================================================================
 Enjoy downloading safely and cleanly!
