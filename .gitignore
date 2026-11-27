@@ -1,0 +1,30 @@
+# Build & Packaging Outputs
+build/
+build_v*/
+dist/
+dist_v*/
+old_builds/
+*.7z
+*.zip
+
+# Bundled / Downloaded Portable Binaries
+yt-dlp.exe
+yt-dlp.exe.old
+ffmpeg/
+deno.exe
+qjs.exe
+
+# User Downloads & Local Runtime State
+yt-dlp-download/
+yt-download/
+gui-settings.json
+
+# Python & IDE Artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.vscode/
+.agent/
+.DS_Store
+Thumbs.db
