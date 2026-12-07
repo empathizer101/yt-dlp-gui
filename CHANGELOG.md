@@ -2,7 +2,26 @@
 
 All notable changes to the **yt-dlp-gui** project and portable Windows builds are documented in this file.
 
-> **Build Versioning Policy**: Every new build outputs to its own versioned folders (e.g., `build_v1.2.0/`, `dist_v1.2.0/`, `build_v1.2.1/`, `dist_v1.2.1/`, `build_v1.2.2/`, `dist_v1.2.2/`, `build_v1.2.3/`, `dist_v1.2.3/`, `build_v1.2.4/`, `dist_v1.2.4/`, `build_v1.2.5/`, `dist_v1.2.5/`, `build_v1.3.0/`, `dist_v1.3.0/`) so existing `build/` and `dist/` outputs are never overwritten.
+> **Build Versioning Policy**: Every new build outputs to its own versioned folders (e.g., `build_v1.2.0/`, `dist_v1.2.0/`, `build_v1.2.1/`, `dist_v1.2.1/`, `build_v1.2.2/`, `dist_v1.2.2/`, `build_v1.2.3/`, `dist_v1.2.3/`, `build_v1.2.4/`, `dist_v1.2.4/`, `build_v1.2.5/`, `dist_v1.2.5/`, `build_v1.3.0/`, `dist_v1.3.0/`, `build_v1.3.1/`, `dist_v1.3.1/`) so existing `build/` and `dist/` outputs are never overwritten.
+
+---
+
+## [v1.3.1] - 2026-12-07
+
+### Added & Improved
+- **Session URL Download Status Indicator & Color Code Legend**:
+  - Added a live **Link Status** badge + **Color Code Legend** directly under **Video / Playlist URL** that colors the URL box and updates automatically as you paste or edit links:
+    - **Blue (`#1D5FA7`)**: New link (not downloaded yet during this session).
+    - **Amber (`#B45309`)**: Currently downloading.
+    - **Dark Green (`#1B5E20`)**: Already downloaded within the current session (including repeat counts like `(2x)` if re-downloaded).
+    - **Red (`#9B1C1C`)**: Previous attempt in this session failed.
+- **Step-by-Step Cookies / Login Guide & Actionable Auth Error Popup**:
+  - Added **Cookies & Login Setup Guide...** under **Help**, inside `⚙ Settings -> Auth & Network`, and directly inside authentication error dialogs.
+  - Explains **why** sites require session cookies instead of passwords/OAuth, why **Browser: Firefox** avoids Windows Chrome/Edge DPAPI database locks, and provides a 5-step **Incognito `cookies.txt` export** walkthrough that prevents YouTube cookie rotation/invalidation.
+  - Replaced plain credential/cookie error popups with a dedicated **Authentication / Cookies Setup Needed** dialog featuring one-click buttons to open the **Step-by-Step Cookies Guide** or jump directly to **Settings -> Auth & Network**.
+- **Pre-Download Existing File Check (`Overwrite` / `Duplicate` / `Cancel` Prompt)**:
+  - Runs a fast, cancellable `yt-dlp --simulate --print filename` check (mapped across MP4, MKV, MP3, M4A, FLAC, WAV, etc.) to detect whether the target media file already exists in your destination folder.
+  - When found, displays the existing filename, size, timestamp, and folder alongside three choices: **Overwrite File**, **Duplicate (`Name (1).ext`)**, or **Cancel**.
 
 ---
 

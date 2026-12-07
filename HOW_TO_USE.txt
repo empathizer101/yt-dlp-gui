@@ -1,5 +1,5 @@
 ================================================================================
-  VIDEO DOWNLOADER GUI (yt-dlp-gui v1.3.0) - QUICK START & TUTORIAL GUIDE
+  VIDEO DOWNLOADER GUI (yt-dlp-gui v1.3.1) - QUICK START & TUTORIAL GUIDE
 ================================================================================
 
 Welcome! This is a 100% PORTABLE Windows video & music downloader created by
@@ -27,23 +27,30 @@ Bundled inside yt-dlp-gui.exe (zero external setup needed):
   * QuickJS-NG (qjs)  : Solves YouTube JavaScript challenges automatically.
 
 --------------------------------------------------------------------------------
-2. STREAMLINED HOME SCREEN & MENU BAR (v1.3.0)
+2. STREAMLINED HOME SCREEN & MENU BAR (v1.3.1)
 --------------------------------------------------------------------------------
 The front screen keeps only what you need for fast downloads:
   Step 1: Copy a video or playlist URL and click [Paste] next to
           "Video / Playlist URL".
+          Check the Link Status bar & Color Legend directly below the URL box:
+            * Blue       -> New link (not downloaded yet in this session)
+            * Amber      -> Currently downloading
+            * Dark Green -> Already downloaded during this session!
+            * Red        -> Previous attempt in this session failed
   Step 2: Pick a format from "Download Mode"
           (Default: "Video MP4 (Compatible H.264/AAC - Recommended)").
           Optionally check [x] Download Entire Playlist.
   Step 3: Check the "Active Settings" bar (or click [⚙ Settings...] / Ctrl+,
           to customize Output Folder, Subtitles, Thumbnails, Cookies, or CDN).
   Step 4: Click [▶ Start Download] and watch the progress bar & verbose log.
+          If a matching file already exists in your folder, a prompt lets you
+          choose [Overwrite File], [Duplicate (1)] ('Name (1).ext'), or [Cancel].
   Step 5: Click [Open Folder] to open your downloaded files!
 
 Menu Bar:
   * File  -> Open Download Folder, Change Output Folder, Edit yt-dlp.conf, Settings.
   * Tools -> Update yt-dlp, Update FFmpeg, Run Self-Diagnostic, Supported Sites.
-  * Help  -> Quick Start & Tutorial (F1), Changelog, About yt-dlp-gui.
+  * Help  -> Quick Start & Tutorial (F1), Cookies & Login Setup Guide, Changelog, About.
 
 --------------------------------------------------------------------------------
 3. COMMON RECIPES & SETTINGS TABS
@@ -80,14 +87,34 @@ Menu Bar:
   * Thumbnails    : [x] Embed Thumbnail in Media,
                     [ ] Save Thumbnail File (.png — same folder as video).
 
-[E] SETTINGS TAB 2: AUTH & NETWORK (TWITTER/X, BILIBILI & YOUTUBE CDN)
-  1. Cookies (Auth):
-     Public posts usually work without cookies. For Twitter/X (x.com),
-     Bilibili (1080p60/4K), or age-restricted/member videos, pick your browser
-     (Chrome, Edge, Firefox, Brave, Opera, Vivaldi) or a Netscape cookies.txt.
-     * Windows Chrome/Edge Cookie-Lock Tip: Close Chrome/Edge completely,
-       use Firefox, or export a Netscape cookies.txt file.
-  2. Network / CDN Timeout Mitigation:
+[E] SETTINGS TAB 2: AUTH & NETWORK (COOKIES STEP-BY-STEP + YOUTUBE CDN)
+  1. Why Do Some Sites Need Cookies (Instead of Password / OAuth)?
+     Public videos work with Cookies set to "None". Sites like YouTube (bot
+     checks, 18+ age-restricted, Members-only), Twitter/X (NSFW/protected), and
+     Bilibili (1080p60/4K) block anonymous requests. yt-dlp uses your browser's
+     active session cookies rather than asking for your password or OAuth login.
+
+  2. Method A (Fastest): "Browser: Firefox"
+     Open Firefox -> sign in to the site -> in Settings -> Auth & Network pick
+     "Browser: Firefox". (Chrome/Edge on Windows often lock/encrypt their
+     cookie database while open, causing "DPAPI" / "Could not copy" errors.)
+
+  3. Method B (Most Reliable for Chrome, Edge, Brave, Opera & Vivaldi):
+     Export a Netscape cookies.txt file cleanly in 5 steps:
+       Step 1: Install "Get cookies.txt LOCALLY" (Chrome/Edge Store) and allow
+               it in Incognito/InPrivate under Extension Details.
+       Step 2: Open a NEW Incognito / InPrivate window (Ctrl+Shift+N) and sign in
+               to YouTube / Twitter(X) / Bilibili inside Incognito.
+       Step 3: For YouTube, open https://www.youtube.com/robots.txt in that tab
+               (for Twitter/X or Bilibili, stay on the logged-in home feed).
+       Step 4: Click "Get cookies.txt LOCALLY" -> Format: Netscape -> Export as
+               cookies.txt, then CLOSE Incognito immediately (do NOT Sign Out).
+       Step 5: In Settings -> Auth & Network pick "Cookies File (.txt)", click
+               [Browse .txt...], select cookies.txt, and Save & Close.
+     (Tip: You can also open this full guide anytime via Help -> Cookies & Login
+      Setup Guide or from the Settings -> Auth & Network tab!)
+
+  4. Network / CDN Timeout Mitigation:
      - "Recommended (Force IPv4 + Chunked CDN)" is enabled by default (-4,
        2M HTTP chunking, 4x concurrent fragments, 20s socket timeout, backoff).
      - With [x] Auto-Switch to HLS if CDN Times Out checked, 2 consecutive

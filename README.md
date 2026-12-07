@@ -10,7 +10,9 @@ A Python-based portable Windows GUI front-end wrapper for the popular audio and 
 
 ## Features
 
-- **Streamlined Arctic & Deep Navy UI (v1.3.0)**: Clean front screen (`#EBF0F6`, `#98CCD3`, `#364E68`, `#132238`) with URL input, Download Mode selector, Active Settings bar, Action controls, live progress bar, and verbose console log — keeping advanced technical options organized in a dedicated tabbed **⚙ Settings** dialog (`Ctrl+,`) and menu bar.
+- **Streamlined Arctic & Deep Navy UI (v1.3.1)**: Clean front screen (`#EBF0F6`, `#98CCD3`, `#364E68`, `#132238`) with URL input, live **Session Link Status Indicator & Color Code Legend** (Dark Green when already downloaded this session), Download Mode selector, Active Settings bar, Action controls, live progress bar, and verbose console log — keeping advanced technical options organized in a dedicated tabbed **⚙ Settings** dialog (`Ctrl+,`) and menu bar.
+- **Duplicate / Overwrite Guard**: Pre-checks the resolved output filename before starting and prompts to **Overwrite**, **Duplicate (`Name (1).ext`)**, or **Cancel** if the file already exists.
+- **Step-by-Step Cookies / Login Guide & Actionable Auth Popups**: Built-in tutorial (`Help -> Cookies & Login Setup Guide...` / `Settings -> Auth & Network`) covering `Browser: Firefox` vs. Windows Chrome/Edge DPAPI locks and safe Incognito `cookies.txt` export, plus direct buttons from auth error popups.
 - **2K / 4K / 1080p MP4 & MKV Video Presets**: High-resolution stream selection and automatic FFmpeg merging/remuxing.
 - **Music & Audio-Only Modes**: Best-quality MP3 (`320k / VBR 0`), M4A/AAC, FLAC lossless, WAV, and original audio streams with embedded cover art & metadata.
 - **Full Playlist Support**: Dedicated playlist presets or universal `--yes-playlist` toggle organizing items into `<Output Folder>/<Playlist Name>/`.
@@ -40,10 +42,10 @@ A Python-based portable Windows GUI front-end wrapper for the popular audio and 
 
 ```powershell
 pip install pyinstaller
-python -m PyInstaller --workpath build_v1.3.0 --distpath dist_v1.3.0 --noconfirm yt-dlp-gui.spec
+python -m PyInstaller --workpath build_v1.3.1 --distpath dist_v1.3.1 --noconfirm yt-dlp-gui.spec
 ```
 
-Then copy `HOW_TO_USE.txt`, `CHANGELOG.md`, `README.md`, and `yt-dlp.conf` alongside `dist_v1.3.0\yt-dlp-gui.exe`.
+Then copy `HOW_TO_USE.txt`, `CHANGELOG.md`, `README.md`, and `yt-dlp.conf` alongside `dist_v1.3.1\yt-dlp-gui.exe`.
 
 ---
 

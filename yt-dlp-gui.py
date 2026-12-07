@@ -1,4 +1,5 @@
 import ctypes
+import datetime
 import json
 import os
 import queue
@@ -12,13 +13,14 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 import zipfile
 
 APP_NAME = "Video Downloader GUI"
-APP_VERSION = "1.3.0"
-APP_RELEASE_DATE = "2026-11-27"
+APP_VERSION = "1.3.1"
+APP_RELEASE_DATE = "2026-12-07"
 APP_AUTHOR = "empathizer101"
 APP_REPO_URL = "https://github.com/empathizer101/yt-dlp-gui"
 DEFAULT_DOWNLOAD_FOLDER_NAME = "yt-dlp-download"
@@ -40,7 +42,7 @@ THEME = {
 
 DEFAULT_CONF_CONTENT = """# ============================================================================
 # yt-dlp Custom Configuration File (yt-dlp.conf)
-# Managed by Video Downloader GUI (v1.3.0)
+# Managed by Video Downloader GUI (v1.3.1)
 # ============================================================================
 # Lines starting with # are comments. Add any custom yt-dlp CLI flags below
 # (one option per line). These options are applied whenever "Use yt-dlp.conf"
@@ -72,6 +74,12 @@ DEFAULT_CONF_CONTENT = """# ====================================================
 """
 
 FALLBACK_CHANGELOG = f"""# Changelog - {APP_NAME} (v{APP_VERSION})
+
+## [v1.3.1] - 2026-12-07
+- Added Session URL Download Status Indicator & Color Code Legend directly under the URL box (Blue: New Link, Amber: Downloading, Dark Green: Downloaded This Session, Red: Failed) so you immediately know whether a pasted URL has already been downloaded in the current session.
+- Added comprehensive Step-by-Step Cookies & Login Setup Tutorial (Settings -> Auth & Network, Help menu) explaining why sites require cookies, Browser: Firefox vs. Windows Chrome/Edge DPAPI locks, and safe Incognito cookies.txt export.
+- Upgraded authentication/cookie error popups with plain-English explanations and direct one-click buttons to open the Cookies Tutorial or Settings -> Auth & Network.
+- Added pre-download existing-file detection: checks the resolved target filename before downloading and prompts you to Overwrite, save as Duplicate ('Name (1).ext'), or Cancel.
 
 ## [v1.3.0] - 2026-11-27
 - Major UI/UX Rework with custom Light Arctic & Deep Navy theme (#EBF0F6, #98CCD3, #364E68, #132238).
@@ -112,23 +120,129 @@ FALLBACK_TUTORIAL = f"""========================================================
 
 QUICK START (4 STEPS)
   1. Paste a video or playlist link into "Video / Playlist URL".
+     Check the Link Status badge & Color Legend right below the URL box:
+       * Blue       -> New link (not downloaded yet in this session)
+       * Amber      -> Currently downloading
+       * Dark Green -> Already downloaded during this session!
+       * Red        -> Previous attempt in this session failed
   2. Pick a format in "Download Mode" (e.g. Video MP4, 4K, 2K, Audio MP3, Playlist).
-  3. Click [▶ Start Download] and monitor the progress bar & verbose log.
+  3. Click [▶ Start Download]. If a matching file already exists in your folder,
+     a prompt lets you choose Overwrite, Duplicate ('Name (1).ext'), or Cancel.
   4. Click [Open Folder] to open yt-dlp-download\\ and view your saved media.
 
 STREAMLINED SETTINGS (⚙ Settings or Ctrl+,)
   * Output & Media   : Change Output Folder, Subtitles (default English en.*,en),
                        and Thumbnails (Embed or Save .png file).
-  * Auth & Network   : Select Browser/File Cookies for Twitter/X & Bilibili, or
-                       switch Network / CDN mitigation (IPv4+2M Chunk / Anti-Stall HLS).
+  * Auth & Network   : Select Browser/File Cookies for Twitter/X, Bilibili, or
+                       YouTube login checks (includes Step-by-Step Cookies Guide),
+                       or switch Network / CDN mitigation.
   * Advanced & Config: Add extra CLI flags, toggle Verbose (-v), edit yt-dlp.conf,
                        or launch Self-Diagnostic / Supported Sites Explorer.
 
-UPDATING ENGINES
+UPDATING ENGINES & SHORTCUTS
   * [↻ Update yt-dlp] : Updates yt-dlp.exe persistently next to the app.
   * [↻ Update FFmpeg] : Downloads the latest win64-gpl FFmpeg & FFprobe builds
                         from yt-dlp/FFmpeg-Builds while keeping QuickJS intact.
-  * Shortcut          : Press F1 for Tutorial, Ctrl+, for Settings.
+  * Shortcuts         : F1 = Tutorial | Ctrl+, = Settings | Help menu = Cookies Guide
+"""
+
+COOKIES_TUTORIAL_TEXT = """================================================================================
+  COOKIES & LOGIN AUTHENTICATION GUIDE (YouTube, Twitter/X, Bilibili & More)
+================================================================================
+
+--------------------------------------------------------------------------------
+SECTION 1 — WHY DO SOME VIDEOS REQUIRE COOKIES? (AND SAFETY TIPS)
+--------------------------------------------------------------------------------
+Most public videos download with Cookies set to "None". However, some websites
+block anonymous downloads unless they see an active signed-in browser session:
+
+  * YouTube       : "Sign in to confirm you're not a bot", 18+ age-restricted
+                    videos, Channel Members-only streams, or Private videos.
+  * Twitter / X   : NSFW/sensitive media, protected accounts, or guest limits.
+  * Bilibili      : High-bitrate streams (1080p60 / 4K) and login-gated clips.
+  * Instagram / TikTok / Twitch / Patreon: Subscriber or login-only posts.
+
+WHY COOKIES INSTEAD OF TYPING YOUR PASSWORD OR OAUTH?
+  yt-dlp intentionally does NOT ask for your account password or OAuth login
+  directly. YouTube retired its old OAuth device flow because Google blocked it
+  for third-party downloaders. Instead, exporting or reading your browser's
+  session cookies proves to the site that YOU are already signed in legitimately
+  inside your own web browser.
+
+SAFETY RULES BEFORE YOU START:
+  1. Leave Cookies set to "None" for normal public downloads — only enable
+     cookies when a site specifically asks for authentication or bot check.
+  2. NEVER share your cookies.txt file with anyone else (it contains active
+     session tokens for your signed-in account).
+  3. Optional best practice: For heavy batch/playlist downloading on YouTube,
+     consider using a secondary throwaway Google account to avoid rate limits.
+
+--------------------------------------------------------------------------------
+SECTION 2 — METHOD A (FASTEST, NO EXTENSION NEEDED): Browser: Firefox
+--------------------------------------------------------------------------------
+If you use Mozilla Firefox on Windows, this is the quickest 3-step setup:
+
+  Step 1: Open Firefox, go to YouTube / Twitter(X) / Bilibili, and sign in.
+  Step 2: In Video Downloader GUI, click [⚙ Settings...] -> "Auth & Network".
+  Step 3: Under Cookies, pick "Browser: Firefox" and click [Save & Close].
+
+WHY DO CHROME / EDGE / BRAVE OFTEN FAIL ON WINDOWS?
+  Chromium browsers on Windows (Chrome, Edge, Brave, Opera, Vivaldi) lock the
+  Cookies database while running and protect keys with Windows DPAPI encryption.
+  That often causes:
+    "ERROR: Could not copy Chrome cookie database" or "Failed to decrypt with DPAPI"
+  If you prefer Chrome or Edge, use Method B below to export a cookies.txt file
+  once — it never suffers from Windows database locking!
+
+--------------------------------------------------------------------------------
+SECTION 3 — METHOD B (MOST RELIABLE FOR CHROME/EDGE/BRAVE): Export cookies.txt
+--------------------------------------------------------------------------------
+Follow these 5 steps for a rock-solid Netscape cookies.txt file that keeps
+working without getting invalidated by YouTube cookie rotation:
+
+  Step 1: Install a trusted Netscape cookie-exporter extension in your browser:
+            * Chrome / Edge / Brave / Opera / Vivaldi:
+              Search the Chrome Web Store for "Get cookies.txt LOCALLY"
+              (allow it to run in Incognito/InPrivate under Extension Details).
+            * Firefox:
+              Search Firefox Add-ons for "cookies.txt" (Netscape format).
+
+  Step 2: Open a NEW Incognito / InPrivate window (Ctrl+Shift+N in Chrome/Edge,
+          or Ctrl+Shift+P in Firefox), go to the target site (e.g. youtube.com
+          or x.com or bilibili.com), and SIGN IN inside that Incognito window.
+          (Using a fresh Incognito session prevents your normal browsing tab from
+          rotating/invalidating the exported cookie session!)
+
+  Step 3: Navigate to a static page on that same site (for YouTube, open
+          https://www.youtube.com/robots.txt in that same Incognito tab; for
+          Twitter/X or Bilibili, stay on the logged-in home feed).
+
+  Step 4: Click the "Get cookies.txt LOCALLY" extension icon in the toolbar,
+          ensure Format is "Netscape" (default), and click Export -> save the
+          file as "cookies.txt" (for example inside your yt-dlp-gui folder).
+          IMPORTANT: Immediately CLOSE the Incognito window — do NOT click
+          "Sign Out", or the exported cookies will stop working!
+
+  Step 5: Back in Video Downloader GUI:
+            * Open [⚙ Settings...] (or press Ctrl+,) -> "Auth & Network" tab.
+            * Change the Cookies dropdown to "Cookies File (.txt)".
+            * Click [Browse .txt...] and select your saved cookies.txt file.
+            * Click [Save & Close], then click [▶ Start Download]!
+
+--------------------------------------------------------------------------------
+SECTION 4 — TROUBLESHOOTING COMMON AUTH & COOKIE ERRORS
+--------------------------------------------------------------------------------
+  * "Could not copy Chrome cookie database" / "Failed to decrypt with DPAPI":
+      Close ALL Chrome/Edge windows (check system tray), switch to Firefox, or
+      export cookies.txt using Method B above.
+  * "Sign in to confirm you're not a bot" persists even with cookies.txt:
+      Your exported YouTube cookie was rotated/expired. Repeat Method B inside a
+      fresh Incognito window (open youtube.com/robots.txt before exporting, then
+      close Incognito immediately) to capture a fresh non-rotated session.
+  * "cookies.txt does not look like a Netscape format cookies file":
+      Make sure your extension exported Netscape text format (starts with
+      "# Netscape HTTP Cookie File"), NOT JSON format.
+================================================================================
 """
 
 
@@ -200,6 +314,12 @@ class DownloaderApp:
         self.current_process = None
         self.is_running = False
         self.cancel_requested = False
+
+        # Session URL tracking & indicator state
+        self.session_url_history = {}
+        self.active_download_url = ""
+        self.url_var = tk.StringVar(value="")
+        self.url_var.trace_add("write", lambda *_: self.update_url_session_indicator())
 
         # Download mode presets
         self.download_options = {
@@ -558,6 +678,36 @@ class DownloaderApp:
             bordercolor=THEME["primary"],
         )
         style.configure(
+            "UrlEmpty.TEntry",
+            fieldbackground="#FFFFFF",
+            foreground=THEME["fg_dark"],
+            bordercolor=THEME["primary"],
+        )
+        style.configure(
+            "UrlNew.TEntry",
+            fieldbackground="#F0F7FF",
+            foreground="#0F3D75",
+            bordercolor="#1D5FA7",
+        )
+        style.configure(
+            "UrlActive.TEntry",
+            fieldbackground="#FFFBEB",
+            foreground="#78350F",
+            bordercolor="#B45309",
+        )
+        style.configure(
+            "UrlDownloaded.TEntry",
+            fieldbackground="#E6F4EA",
+            foreground="#1B5E20",
+            bordercolor="#1B5E20",
+        )
+        style.configure(
+            "UrlFailed.TEntry",
+            fieldbackground="#FDE8E8",
+            foreground="#9B1C1C",
+            bordercolor="#9B1C1C",
+        )
+        style.configure(
             "TCombobox",
             fieldbackground="#FFFFFF",
             foreground=THEME["fg_dark"],
@@ -715,6 +865,7 @@ class DownloaderApp:
 
         help_menu = tk.Menu(menubar, tearoff=0)
         help_menu.add_command(label="Quick Start & Tutorial", accelerator="F1", command=self.show_tutorial_dialog)
+        help_menu.add_command(label="Cookies & Login Setup Guide...", command=self.show_cookies_tutorial_dialog)
         help_menu.add_command(label="Changelog", command=self.show_changelog_dialog)
         help_menu.add_separator()
         help_menu.add_command(label=f"About {APP_NAME}", command=self.show_about_dialog)
@@ -805,23 +956,67 @@ class DownloaderApp:
             url_subframe,
             text="Clear",
             width=7,
-            command=lambda: self.url_entry.delete(0, tk.END)
+            command=lambda: self.url_var.set("")
         ).pack(side=tk.RIGHT, padx=(4, 0))
         ttk.Button(url_subframe, text="Paste", width=8, command=self.paste_url).pack(side=tk.RIGHT, padx=(6, 0))
 
-        self.url_entry = ttk.Entry(url_subframe, font=("Segoe UI", 10))
+        self.url_entry = ttk.Entry(
+            url_subframe,
+            textvariable=self.url_var,
+            font=("Segoe UI", 10),
+            style="UrlEmpty.TEntry"
+        )
         self.url_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        # Row 1: Download Mode + Playlist Toggle
+        # Row 1: Session URL Status Indicator & Color Code Legend
+        ttk.Label(
+            card_frame,
+            text="Link Status:",
+            style="CardMuted.TLabel",
+            font=("Segoe UI", 8, "bold")
+        ).grid(row=1, column=0, sticky="w", padx=(0, 8), pady=(0, 4))
+
+        url_status_row = ttk.Frame(card_frame, style="CardInner.TFrame")
+        url_status_row.grid(row=1, column=1, sticky="ew", pady=(0, 4))
+
+        self.url_status_badge = tk.Label(
+            url_status_row,
+            text="○ Waiting for Link",
+            font=("Segoe UI", 8, "bold"),
+            bg="#DCE5F0",
+            fg="#364E68",
+            padx=8,
+            pady=2,
+        )
+        self.url_status_badge.pack(side=tk.LEFT)
+
+        legend_frame = ttk.Frame(url_status_row, style="CardInner.TFrame")
+        legend_frame.pack(side=tk.LEFT, padx=(10, 0))
+        ttk.Label(legend_frame, text="Legend:", style="CardMuted.TLabel", font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(0, 4))
+        for dot_txt, dot_fg in (
+            ("■ Blue: New", "#1D5FA7"),
+            ("■ Amber: Active", "#B45309"),
+            ("■ Dark Green: Downloaded", "#1B5E20"),
+            ("■ Red: Failed", "#9B1C1C"),
+        ):
+            tk.Label(
+                legend_frame,
+                text=dot_txt,
+                bg=THEME["bg_card"],
+                fg=dot_fg,
+                font=("Segoe UI", 8, "bold")
+            ).pack(side=tk.LEFT, padx=(0, 7))
+
+        # Row 2: Download Mode + Playlist Toggle
         ttk.Label(
             card_frame,
             text="Download Mode:",
             style="Card.TLabel",
             font=("Segoe UI", 9, "bold")
-        ).grid(row=1, column=0, sticky="w", padx=(0, 8), pady=4)
+        ).grid(row=2, column=0, sticky="w", padx=(0, 8), pady=4)
 
         mode_subframe = ttk.Frame(card_frame, style="CardInner.TFrame")
-        mode_subframe.grid(row=1, column=1, sticky="ew", pady=4)
+        mode_subframe.grid(row=2, column=1, sticky="ew", pady=4)
 
         self.playlist_var = tk.BooleanVar(value=False)
         self.chk_playlist = ttk.Checkbutton(
@@ -843,7 +1038,7 @@ class DownloaderApp:
         self.choice_menu.current(0)
         self.choice_menu.bind("<<ComboboxSelected>>", self.on_mode_changed)
 
-        # Row 2 (Conditional): Shown only when "Custom / Direct CLI Command" is selected
+        # Row 3 (Conditional): Shown only when "Custom / Direct CLI Command" is selected
         self.custom_cmd_lbl = ttk.Label(
             card_frame,
             text="Custom CLI Command:",
@@ -860,16 +1055,16 @@ class DownloaderApp:
         self.home_custom_entry = ttk.Entry(self.custom_cmd_row, textvariable=self.custom_syntax_var)
         self.home_custom_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        # Row 3: Active Settings Summary Bar
+        # Row 4: Active Settings Summary Bar
         ttk.Label(
             card_frame,
             text="Active Settings:",
             style="CardMuted.TLabel",
             font=("Segoe UI", 9)
-        ).grid(row=3, column=0, sticky="w", padx=(0, 8), pady=(6, 2))
+        ).grid(row=4, column=0, sticky="w", padx=(0, 8), pady=(6, 2))
 
         summary_subframe = ttk.Frame(card_frame, style="CardInner.TFrame")
-        summary_subframe.grid(row=3, column=1, sticky="ew", pady=(6, 2))
+        summary_subframe.grid(row=4, column=1, sticky="ew", pady=(6, 2))
 
         ttk.Button(
             summary_subframe,
@@ -1086,6 +1281,53 @@ class DownloaderApp:
             f"Output: {out_label}  |  Subs: {subs_str}  |  Thumb: {thumb_str}  |  Cookies: {cookies_str}  |  CDN: {net_str}"
         )
 
+    def normalize_session_url(self, raw_url):
+        """Normalize a URL for reliable session-history lookup while preserving case-sensitive IDs."""
+        text = (raw_url or "").strip()
+        if not text:
+            return ""
+        try:
+            parts = urllib.parse.urlsplit(text)
+            if parts.scheme and parts.netloc:
+                return urllib.parse.urlunsplit((
+                    parts.scheme.lower(),
+                    parts.netloc.lower(),
+                    parts.path,
+                    parts.query,
+                    parts.fragment,
+                ))
+        except Exception:
+            pass
+        return text
+
+    def update_url_session_indicator(self):
+        """Update the URL entry style and status badge from session download history."""
+        if not hasattr(self, "url_status_badge") or not hasattr(self, "url_entry"):
+            return
+        norm = self.normalize_session_url(self.url_var.get())
+        if not norm:
+            self.url_status_badge.config(text="○ Waiting for Link", bg="#DCE5F0", fg="#364E68")
+            self.url_entry.config(style="UrlEmpty.TEntry")
+            return
+        if self.is_running and norm == self.active_download_url:
+            self.url_status_badge.config(text="● Downloading Now...", bg="#B45309", fg="#FFFFFF")
+            self.url_entry.config(style="UrlActive.TEntry")
+            return
+        entry = self.session_url_history.get(norm)
+        if entry:
+            if entry.get("status") == "downloaded":
+                cnt = int(entry.get("count", 1))
+                label = f"✓ Downloaded This Session ({cnt}x)" if cnt > 1 else "✓ Downloaded This Session"
+                self.url_status_badge.config(text=label, bg="#1B5E20", fg="#FFFFFF")
+                self.url_entry.config(style="UrlDownloaded.TEntry")
+                return
+            if entry.get("status") == "failed":
+                self.url_status_badge.config(text="✕ Failed This Session", bg="#9B1C1C", fg="#FFFFFF")
+                self.url_entry.config(style="UrlFailed.TEntry")
+                return
+        self.url_status_badge.config(text="● New Link (Not Downloaded)", bg="#1D5FA7", fg="#FFFFFF")
+        self.url_entry.config(style="UrlNew.TEntry")
+
     def on_mode_changed(self, event=None):
         choice = self.choice_var.get()
         preset = self.download_options.get(choice, {})
@@ -1095,8 +1337,8 @@ class DownloaderApp:
             self.playlist_var.set(False)
 
         if choice == "Custom / Direct CLI Command":
-            self.custom_cmd_lbl.grid(row=2, column=0, sticky="w", padx=(0, 8), pady=4)
-            self.custom_cmd_row.grid(row=2, column=1, sticky="ew", pady=4)
+            self.custom_cmd_lbl.grid(row=3, column=0, sticky="w", padx=(0, 8), pady=4)
+            self.custom_cmd_row.grid(row=3, column=1, sticky="ew", pady=4)
         else:
             self.custom_cmd_lbl.grid_forget()
             self.custom_cmd_row.grid_forget()
@@ -1208,8 +1450,7 @@ class DownloaderApp:
         try:
             clip = self.root.clipboard_get().strip()
             if clip:
-                self.url_entry.delete(0, tk.END)
-                self.url_entry.insert(0, clip)
+                self.url_var.set(clip)
         except Exception:
             pass
 
@@ -1508,7 +1749,74 @@ class DownloaderApp:
         except ValueError as e:
             return False, f"Syntax error in Custom yt-dlp Syntax:\n{e}\n\nPlease check for unclosed quotation marks."
 
-    def _assemble_download_cmd(self, url, choice, preset, mode_type, output_dir, cookies_args, custom_args, force_hls_fallback=False):
+    def get_config_output_template(self):
+        """Return active uncommented -o/--output template from yt-dlp.conf if present."""
+        if not self.use_conf_var.get() or not os.path.isfile(self.conf_path):
+            return None
+        try:
+            with open(self.conf_path, "r", encoding="utf-8", errors="replace") as f:
+                for raw_line in f:
+                    line = raw_line.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    for prefix in ("--output=", "-o="):
+                        if line.startswith(prefix):
+                            val = line[len(prefix):].strip()
+                            return val.strip('"').strip("'")
+                    for prefix in ("--output ", "-o "):
+                        if line.startswith(prefix):
+                            val = line[len(prefix):].strip()
+                            return val.strip('"').strip("'")
+        except Exception:
+            pass
+        return None
+
+    def _apply_duplicate_to_template(self, template_str, dup_idx):
+        """Insert ' (N)' before '.%(ext)s' (or append) in a yt-dlp output template."""
+        if not template_str:
+            return f"%(title)s ({dup_idx}).%(ext)s"
+        suffix_token = ".%(ext)s"
+        idx = template_str.rfind(suffix_token)
+        if idx != -1:
+            return f"{template_str[:idx]} ({dup_idx}){template_str[idx:]}"
+        return f"{template_str} ({dup_idx})"
+
+    def _rewrite_output_flag_in_args(self, args, dup_idx):
+        """Rewrite any -o/--output value inside an arg list with a duplicate suffix."""
+        rewritten = []
+        did_rewrite = False
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg in ("-o", "--output") and i + 1 < len(args):
+                rewritten.append(arg)
+                rewritten.append(self._apply_duplicate_to_template(args[i + 1], dup_idx))
+                did_rewrite = True
+                i += 2
+                continue
+            if arg.startswith("--output=") or arg.startswith("-o="):
+                flag, val = arg.split("=", 1)
+                rewritten.append(f"{flag}={self._apply_duplicate_to_template(val, dup_idx)}")
+                did_rewrite = True
+                i += 1
+                continue
+            rewritten.append(arg)
+            i += 1
+        return rewritten, did_rewrite
+
+    def _assemble_download_cmd(
+        self,
+        url,
+        choice,
+        preset,
+        mode_type,
+        output_dir,
+        cookies_args,
+        custom_args,
+        force_hls_fallback=False,
+        overwrite_mode=None,
+        duplicate_index=None,
+    ):
         """Assemble full yt-dlp command list for primary execution or HLS stall fallback."""
         cmd = [self.yt_dlp_path, "--newline", "--encoding", "utf-8"]
 
@@ -1521,12 +1829,17 @@ class DownloaderApp:
         if self.js_runtime_arg:
             cmd.extend(self.js_runtime_arg)
 
+        eff_custom_args = list(custom_args)
+        did_rewrite_o = False
+        if overwrite_mode == "duplicate" and duplicate_index:
+            eff_custom_args, did_rewrite_o = self._rewrite_output_flag_in_args(eff_custom_args, duplicate_index)
+
         has_custom_cookies = any(
             arg == "--cookies"
             or arg.startswith("--cookies=")
             or arg == "--cookies-from-browser"
             or arg.startswith("--cookies-from-browser=")
-            for arg in custom_args
+            for arg in eff_custom_args
         )
         if cookies_args and not has_custom_cookies:
             cmd.extend(cookies_args)
@@ -1538,14 +1851,22 @@ class DownloaderApp:
 
         has_custom_o, has_custom_p = self.config_has_custom_output()
         is_playlist = self.playlist_var.get() or preset.get("playlist", False)
-        net_args = self.build_network_mitigation_args(url, custom_args, force_hls_fallback=force_hls_fallback)
+        net_args = self.build_network_mitigation_args(url, eff_custom_args, force_hls_fallback=force_hls_fallback)
 
         if mode_type == "custom":
             if net_args:
                 cmd.extend(net_args)
-            if not has_custom_p and "-P" not in custom_args and "--paths" not in custom_args:
+            if not has_custom_p and "-P" not in eff_custom_args and "--paths" not in eff_custom_args:
                 cmd.extend(["-P", output_dir])
-            cmd.extend(custom_args)
+            cmd.extend(eff_custom_args)
+            if overwrite_mode == "duplicate" and duplicate_index and not did_rewrite_o:
+                if has_custom_o:
+                    cfg_tpl = self.get_config_output_template() or "%(title)s [%(id)s].%(ext)s"
+                    cmd.extend(["-o", self._apply_duplicate_to_template(cfg_tpl, duplicate_index)])
+                else:
+                    cmd.extend(["-o", f"%(title)s [%(id)s] ({duplicate_index}).%(ext)s"])
+            if overwrite_mode in ("overwrite", "duplicate"):
+                cmd.extend(["--force-overwrites", "--post-overwrites"])
             if url:
                 cmd.append(url)
         else:
@@ -1580,20 +1901,227 @@ class DownloaderApp:
             if self.write_thumb_var.get():
                 cmd.extend(["--write-thumbnail", "--convert-thumbnails", "png"])
 
-            if not has_custom_p and "-P" not in custom_args and "--paths" not in custom_args:
+            if not has_custom_p and "-P" not in eff_custom_args and "--paths" not in eff_custom_args:
                 cmd.extend(["-P", output_dir])
-            if not has_custom_o and "-o" not in custom_args and "--output" not in custom_args:
+            if not has_custom_o and "-o" not in eff_custom_args and "--output" not in eff_custom_args:
                 if is_playlist:
-                    cmd.extend(["-o", "%(playlist)s/%(playlist_index)02d - %(title)s.%(ext)s"])
+                    if overwrite_mode == "duplicate" and duplicate_index:
+                        cmd.extend(["-o", f"%(playlist)s/%(playlist_index)02d - %(title)s ({duplicate_index}).%(ext)s"])
+                    else:
+                        cmd.extend(["-o", "%(playlist)s/%(playlist_index)02d - %(title)s.%(ext)s"])
                 else:
-                    cmd.extend(["-o", "%(title)s.%(ext)s"])
+                    if overwrite_mode == "duplicate" and duplicate_index:
+                        cmd.extend(["-o", f"%(title)s ({duplicate_index}).%(ext)s"])
+                    else:
+                        cmd.extend(["-o", "%(title)s.%(ext)s"])
 
-            if custom_args:
-                cmd.extend(custom_args)
+            if eff_custom_args:
+                cmd.extend(eff_custom_args)
+
+            if overwrite_mode == "duplicate" and duplicate_index and has_custom_o and not did_rewrite_o:
+                cfg_tpl = self.get_config_output_template() or "%(title)s.%(ext)s"
+                cmd.extend(["-o", self._apply_duplicate_to_template(cfg_tpl, duplicate_index)])
+
+            if overwrite_mode in ("overwrite", "duplicate"):
+                cmd.extend(["--force-overwrites", "--post-overwrites"])
 
             cmd.append(url)
 
         return cmd
+
+    def resolve_expected_output_paths(self, printed_path, preset, mode_type, custom_args):
+        """Return possible final media output paths after post-processing (remux/audio extraction)."""
+        stem, _ = os.path.splitext(printed_path)
+        eff_args = list(preset.get("args", [])) + list(custom_args)
+
+        def dedupe(paths):
+            out = []
+            seen = set()
+            for p in paths:
+                norm = os.path.normcase(p)
+                if norm not in seen:
+                    seen.add(norm)
+                    out.append(p)
+            return out
+
+        is_audio = (mode_type == "audio") or ("-x" in eff_args) or ("--extract-audio" in eff_args)
+        if is_audio:
+            audio_fmt = None
+            for idx, tok in enumerate(eff_args):
+                if tok == "--audio-format" and idx + 1 < len(eff_args):
+                    audio_fmt = eff_args[idx + 1]
+                elif tok.startswith("--audio-format="):
+                    audio_fmt = tok.split("=", 1)[1]
+            if audio_fmt and audio_fmt.lower() != "best":
+                ext = ".ogg" if audio_fmt.lower() == "vorbis" else f".{audio_fmt.lower().lstrip('.')}"
+                return [f"{stem}{ext}"]
+            return dedupe([printed_path] + [f"{stem}.{e}" for e in ("opus", "m4a", "mp3", "ogg", "aac", "flac", "wav")])
+
+        # Check explicit MP4 or MKV container targets
+        target_ext = None
+        for idx, tok in enumerate(eff_args):
+            if tok in ("-t", "--preset-alias", "--merge-output-format", "--remux-video", "--recode-video") and idx + 1 < len(eff_args):
+                val = eff_args[idx + 1].lower()
+                if val in ("mp4", "mkv", "webm"):
+                    target_ext = f".{val}"
+            elif any(tok.startswith(p) for p in ("--merge-output-format=", "--remux-video=", "--recode-video=")):
+                val = tok.split("=", 1)[1].lower()
+                if val in ("mp4", "mkv", "webm"):
+                    target_ext = f".{val}"
+
+        if target_ext in (".mp4", ".mkv"):
+            return dedupe([f"{stem}{target_ext}", printed_path])
+        return dedupe([printed_path, f"{stem}.mp4", f"{stem}.mkv", f"{stem}.webm"])
+
+    def compute_next_duplicate_path(self, existing_path, candidate_paths=None):
+        """Find the next unused 'Name (N).ext' duplicate number not conflicting with any candidate extension."""
+        folder = os.path.dirname(existing_path)
+        stem, primary_ext = os.path.splitext(os.path.basename(existing_path))
+        exts = [primary_ext] if primary_ext else []
+        for cand in (candidate_paths or []):
+            _, ext = os.path.splitext(cand)
+            if ext and ext not in exts:
+                exts.append(ext)
+        if not exts:
+            exts = [""]
+
+        n = 1
+        while True:
+            conflict = False
+            for ext in exts:
+                probe_cand = os.path.join(folder, f"{stem} ({n}){ext}")
+                if os.path.exists(probe_cand):
+                    conflict = True
+                    break
+            if not conflict:
+                return n, os.path.join(folder, f"{stem} ({n}){primary_ext}")
+            n += 1
+
+    def _probe_existing_output_files(self, download_ctx):
+        """Simulate filename resolution via yt-dlp to detect if the target media file already exists."""
+        url = download_ctx.get("url", "")
+        custom_args = download_ctx.get("custom_args", [])
+        if not url:
+            return None, []
+
+        skip_flags = {
+            "-s", "--simulate", "-F", "--list-formats", "--list-subs",
+            "--version", "--help", "-j", "-J", "--dump-json", "--print", "-O",
+        }
+        if any(tok in skip_flags or tok.startswith("--print=") for tok in custom_args):
+            return None, []
+
+        preset = download_ctx["preset"]
+        mode_type = download_ctx["mode_type"]
+        output_dir = download_ctx["output_dir"]
+        cookies_args = download_ctx["cookies_args"]
+        is_playlist = self.playlist_var.get() or preset.get("playlist", False)
+        has_custom_o, has_custom_p = self.config_has_custom_output()
+
+        probe_cmd = [
+            self.yt_dlp_path,
+            "--simulate",
+            "--quiet",
+            "--no-warnings",
+            "--encoding",
+            "utf-8",
+            "--print",
+            "filename",
+        ]
+        if self.ffmpeg_arg:
+            probe_cmd.extend(self.ffmpeg_arg)
+        if self.js_runtime_arg:
+            probe_cmd.extend(self.js_runtime_arg)
+
+        has_custom_cookies = any(
+            arg == "--cookies"
+            or arg.startswith("--cookies=")
+            or arg == "--cookies-from-browser"
+            or arg.startswith("--cookies-from-browser=")
+            for arg in custom_args
+        )
+        if cookies_args and not has_custom_cookies:
+            probe_cmd.extend(cookies_args)
+
+        if self.use_conf_var.get() and os.path.isfile(self.conf_path):
+            probe_cmd.extend(["--config-locations", self.conf_path])
+        else:
+            probe_cmd.append("--ignore-config")
+
+        probe_cmd.extend(["-4", "--socket-timeout", "15"])
+        if is_playlist:
+            probe_cmd.extend(["--playlist-items", "1"])
+        else:
+            probe_cmd.append("--no-playlist")
+
+        if mode_type != "custom":
+            probe_cmd.extend(preset.get("args", []))
+
+        if not has_custom_p and "-P" not in custom_args and "--paths" not in custom_args:
+            probe_cmd.extend(["-P", output_dir])
+        if mode_type != "custom" and not has_custom_o and "-o" not in custom_args and "--output" not in custom_args:
+            if is_playlist:
+                probe_cmd.extend(["-o", "%(playlist)s/%(playlist_index)02d - %(title)s.%(ext)s"])
+            else:
+                probe_cmd.extend(["-o", "%(title)s.%(ext)s"])
+
+        filtered_custom = [
+            tok for tok in custom_args
+            if tok not in ("-v", "--verbose", "--newline", "--no-simulate")
+        ]
+        if filtered_custom:
+            probe_cmd.extend(filtered_custom)
+        probe_cmd.append(url)
+
+        startupinfo = None
+        creationflags = 0
+        if sys.platform == "win32":
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+
+        probe_proc = None
+        try:
+            probe_proc = subprocess.Popen(
+                probe_cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                startupinfo=startupinfo,
+                creationflags=creationflags,
+                env=env,
+                cwd=self.app_dir,
+            )
+            self.current_process = probe_proc
+            stdout_data, _ = probe_proc.communicate(timeout=25)
+        except subprocess.TimeoutExpired:
+            self._terminate_process_tree(probe_proc)
+            return None, []
+        except Exception:
+            return None, []
+        finally:
+            if self.current_process is probe_proc:
+                self.current_process = None
+
+        if self.cancel_requested or not stdout_data:
+            return None, []
+
+        for raw_line in stdout_data.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("["):
+                continue
+            printed_path = line if os.path.isabs(line) else os.path.join(output_dir, line)
+            candidates = self.resolve_expected_output_paths(printed_path, preset, mode_type, custom_args)
+            for cand in candidates:
+                if os.path.isfile(cand):
+                    return cand, candidates
+        return None, []
 
     def start_download(self):
         if self.is_running:
@@ -1620,7 +2148,7 @@ class DownloaderApp:
             return
         custom_args = custom_args_or_err
 
-        url = self.url_entry.get().strip()
+        url = self.url_var.get().strip()
         if mode_type == "custom" and not url and custom_args:
             pass
         else:
@@ -1646,7 +2174,7 @@ class DownloaderApp:
         ok_cookies, cookies_args_or_err, _ = self.get_cookies_args()
         if not ok_cookies:
             self.append_log(f"[ERROR] {cookies_args_or_err}\n", "error")
-            messagebox.showerror("Simple Error — Cookies Configuration", cookies_args_or_err)
+            self.show_auth_error_dialog("download", cookies_args_or_err, is_cookie_lock=False)
             return
         cookies_args = cookies_args_or_err
 
@@ -1664,15 +2192,28 @@ class DownloaderApp:
                 url, choice, preset, mode_type, output_dir, cookies_args, custom_args, force_hls_fallback=True
             )
 
+        norm_url = self.normalize_session_url(url)
+        download_ctx = {
+            "url": url,
+            "choice": choice,
+            "preset": preset,
+            "mode_type": mode_type,
+            "output_dir": output_dir,
+            "cookies_args": cookies_args,
+            "custom_args": custom_args,
+        }
+
         self.progress_var.set(0.0)
         self.pct_var.set("0.0%")
-        self.status_var.set("Starting yt-dlp...")
+        self.status_var.set("Checking target file & starting yt-dlp...")
         self.cancel_requested = False
+        self.active_download_url = norm_url
         self.set_running_state(True)
+        self.update_url_session_indicator()
 
         threading.Thread(
             target=self.worker_run_cmd,
-            args=(cmd, "download", fallback_cmd),
+            args=(cmd, "download", fallback_cmd, download_ctx, {"url": norm_url}),
             daemon=True
         ).start()
 
@@ -1941,9 +2482,95 @@ class DownloaderApp:
         if self.current_process is not None:
             self._terminate_process_tree(self.current_process)
 
-    def worker_run_cmd(self, cmd, task_type, fallback_cmd=None):
+    def worker_run_cmd(self, cmd, task_type, fallback_cmd=None, download_ctx=None, task_meta=None):
         """Background thread executing yt-dlp.exe and pushing events to self.msg_queue."""
         self.msg_queue.put(("clear_log", None))
+
+        error_lines = []
+        warning_lines = []
+        fatal_lines = []
+        returncode = -1
+        existing_file_note = None
+
+        if task_type == "download" and download_ctx is not None:
+            self.msg_queue.put(("status", "Checking if target output file already exists..."))
+            self.msg_queue.put(("log", ("[Info] Pre-flight check: Checking if target file already exists...\n", "info")))
+            existing_file, candidates = self._probe_existing_output_files(download_ctx)
+            if self.cancel_requested:
+                returncode = 0
+                self.msg_queue.put(("finished", (task_type, returncode, fatal_lines, error_lines, warning_lines, task_meta)))
+                return
+            if existing_file:
+                dup_idx, dup_preview = self.compute_next_duplicate_path(existing_file, candidates)
+                decision_event = threading.Event()
+                decision_holder = {"choice": "cancel"}
+                self.msg_queue.put(("status", f"Existing file found: {os.path.basename(existing_file)} — waiting for user choice..."))
+                self.msg_queue.put((
+                    "prompt_existing_file",
+                    (existing_file, dup_idx, dup_preview, decision_holder, decision_event),
+                ))
+                while not decision_event.wait(timeout=0.1):
+                    if self.cancel_requested:
+                        break
+                choice_taken = "cancel" if self.cancel_requested else decision_holder.get("choice", "cancel")
+                if choice_taken == "cancel":
+                    self.cancel_requested = True
+                    self.msg_queue.put(("log", ("[Info] Download cancelled — existing file kept untouched.\n", "info")))
+                    returncode = 0
+                    self.msg_queue.put(("finished", (task_type, returncode, fatal_lines, error_lines, warning_lines, task_meta)))
+                    return
+                if choice_taken == "overwrite":
+                    existing_file_note = f"OVERWRITE ({os.path.basename(existing_file)})"
+                    cmd = self._assemble_download_cmd(
+                        download_ctx["url"],
+                        download_ctx["choice"],
+                        download_ctx["preset"],
+                        download_ctx["mode_type"],
+                        download_ctx["output_dir"],
+                        download_ctx["cookies_args"],
+                        download_ctx["custom_args"],
+                        force_hls_fallback=False,
+                        overwrite_mode="overwrite",
+                    )
+                    if fallback_cmd is not None:
+                        fallback_cmd = self._assemble_download_cmd(
+                            download_ctx["url"],
+                            download_ctx["choice"],
+                            download_ctx["preset"],
+                            download_ctx["mode_type"],
+                            download_ctx["output_dir"],
+                            download_ctx["cookies_args"],
+                            download_ctx["custom_args"],
+                            force_hls_fallback=True,
+                            overwrite_mode="overwrite",
+                        )
+                elif choice_taken == "duplicate":
+                    existing_file_note = f"DUPLICATE -> {os.path.basename(dup_preview)}"
+                    cmd = self._assemble_download_cmd(
+                        download_ctx["url"],
+                        download_ctx["choice"],
+                        download_ctx["preset"],
+                        download_ctx["mode_type"],
+                        download_ctx["output_dir"],
+                        download_ctx["cookies_args"],
+                        download_ctx["custom_args"],
+                        force_hls_fallback=False,
+                        overwrite_mode="duplicate",
+                        duplicate_index=dup_idx,
+                    )
+                    if fallback_cmd is not None:
+                        fallback_cmd = self._assemble_download_cmd(
+                            download_ctx["url"],
+                            download_ctx["choice"],
+                            download_ctx["preset"],
+                            download_ctx["mode_type"],
+                            download_ctx["output_dir"],
+                            download_ctx["cookies_args"],
+                            download_ctx["custom_args"],
+                            force_hls_fallback=True,
+                            overwrite_mode="duplicate",
+                            duplicate_index=dup_idx,
+                        )
 
         header_lines = [
             f"[Info] Task Started : {task_type.upper()}\n",
@@ -1951,18 +2578,17 @@ class DownloaderApp:
             f"[Info] Output Folder: {self.output_dir_var.get()}\n",
             f"[Info] Cookies Auth : {self.cookies_mode_var.get()}\n",
             f"[Info] Network Mode : {self.net_mode_var.get()} (Auto-HLS Fallback={'Enabled' if fallback_cmd else 'Off'})\n",
+        ]
+        if existing_file_note:
+            header_lines.append(f"[Info] Existing File: {existing_file_note}\n")
+        header_lines.extend([
             f"[Info] FFmpeg Suite : {'OK (' + self.ffmpeg_dir + ')' if self.has_ffmpeg else 'WARNING: NOT FOUND'}\n",
             f"[Info] JS Runtime   : {self.js_runtime_label}\n",
             f"[Info] Command Line : {' '.join(shlex.quote(c) for c in cmd)}\n",
             "-" * 88 + "\n"
-        ]
+        ])
         for hline in header_lines:
             self.msg_queue.put(("log", (hline, "info" if not hline.startswith("-") else "debug")))
-
-        error_lines = []
-        warning_lines = []
-        fatal_lines = []
-        returncode = -1
 
         def execute_attempt(attempt_cmd, allow_fallback):
             startupinfo = None
@@ -2058,7 +2684,7 @@ class DownloaderApp:
             self.msg_queue.put(("log", (err_text + "\n", "error")))
         finally:
             self.current_process = None
-            self.msg_queue.put(("finished", (task_type, returncode, fatal_lines, error_lines, warning_lines)))
+            self.msg_queue.put(("finished", (task_type, returncode, fatal_lines, error_lines, warning_lines, task_meta)))
 
     def process_queue(self):
         """Poll messages from background threads safely on the main Tkinter loop."""
@@ -2080,25 +2706,339 @@ class DownloaderApp:
                 elif msg_type == "output_line":
                     self.append_log(payload)
                     self.parse_progress_from_line(payload)
+                elif msg_type == "prompt_existing_file":
+                    existing_file, dup_idx, dup_preview, decision_holder, decision_event = payload
+                    self.prompt_existing_file_dialog(existing_file, dup_idx, dup_preview, decision_holder, decision_event)
                 elif msg_type == "finished":
-                    task_type, returncode, fatal_lines, error_lines, warning_lines = payload
-                    self.handle_task_finished(task_type, returncode, fatal_lines, error_lines, warning_lines)
+                    if len(payload) == 6:
+                        task_type, returncode, fatal_lines, error_lines, warning_lines, task_meta = payload
+                    else:
+                        task_type, returncode, fatal_lines, error_lines, warning_lines = payload
+                        task_meta = None
+                    self.handle_task_finished(task_type, returncode, fatal_lines, error_lines, warning_lines, task_meta)
         except queue.Empty:
             pass
         finally:
             self.root.after(50, self.process_queue)
 
-    def handle_task_finished(self, task_type, returncode, fatal_lines, error_lines, warning_lines):
+    def is_auth_or_cookie_error(self, error_text):
+        """Return (is_auth_error, is_cookie_lock) for error output strings."""
+        lower = (error_text or "").lower()
+        is_cookie_lock = any(
+            k in lower
+            for k in ("could not copy chrome cookie", "dpapi", "failed to decrypt", "cookie database")
+        )
+        auth_tokens = (
+            "sign in to confirm",
+            "not a bot",
+            "could not authenticate",
+            "requires authentication",
+            "oauth",
+            "nsfw",
+            "age-restricted",
+            "inappropriate for some users",
+            "members-only",
+            "join this channel",
+            "channel's members",
+            "private video",
+            "protected",
+            "sign in",
+            "log in",
+            "login required",
+            "logged-in",
+            "guest token",
+            "use --cookies",
+            "netscape format",
+        )
+        is_auth_err = is_cookie_lock or any(tok in lower for tok in auth_tokens)
+        return is_auth_err, is_cookie_lock
+
+    def show_auth_error_dialog(self, task_type, error_summary, is_cookie_lock=False):
+        """Show an actionable authentication/cookie guidance popup with direct Tutorial & Settings buttons."""
+        dlg = tk.Toplevel(self.root)
+        dlg.title(f"Authentication / Cookies Needed — {APP_NAME} v{APP_VERSION}")
+        dlg.geometry("690x490")
+        dlg.minsize(580, 420)
+        dlg.configure(bg=THEME["bg_app"])
+        dlg.transient(self.root)
+        dlg.grab_set()
+        dlg._is_auth_error_dialog = True
+
+        hdr = ttk.Frame(dlg, style="Header.TFrame", padding=(14, 10))
+        hdr.pack(fill=tk.X)
+        ttk.Label(
+            hdr,
+            text="🔒 Authentication / Cookies Setup Needed",
+            style="HeaderTitle.TLabel",
+            font=("Segoe UI", 11, "bold")
+        ).pack(anchor="w")
+        ttk.Label(
+            hdr,
+            text="Why this happened & how to authenticate safely with browser cookies or cookies.txt",
+            style="HeaderSub.TLabel",
+            font=("Segoe UI", 8)
+        ).pack(anchor="w", pady=(2, 0))
+
+        card = ttk.Frame(dlg, style="Card.TFrame", padding=12)
+        card.pack(fill=tk.X, padx=12, pady=(10, 6))
+
+        if is_cookie_lock:
+            why_title = "Windows Browser Cookie Database Lock Detected (Chrome / Edge / Brave):"
+            why_body = (
+                "Chromium browsers on Windows lock the cookie database while open and encrypt keys with DPAPI.\n\n"
+                "Recommended fixes (no password sharing needed):\n"
+                "  1. Switch Cookies to 'Browser: Firefox' in Settings -> Auth & Network (if signed in on Firefox), OR\n"
+                "  2. Export a Netscape cookies.txt once in an Incognito window and pick 'Cookies File (.txt)', OR\n"
+                "  3. Close ALL Chrome/Edge windows completely (including background tray icons) before retrying."
+            )
+        else:
+            why_title = "This video requires signed-in session cookies (or bot/age verification):"
+            why_body = (
+                "yt-dlp does not ask for your password or OAuth login directly — Google/Twitter/Bilibili require\n"
+                "cookies from a browser session where you are already logged in.\n\n"
+                "Quick 3-step fix:\n"
+                "  1. Click [📖 Step-by-Step Cookies Guide] below for exact screenshots/steps (takes ~1 minute).\n"
+                "  2. Use 'Browser: Firefox' OR export a Netscape cookies.txt file using Incognito mode.\n"
+                "  3. Open [⚙ Open Auth & Network Settings] and select your browser or cookies.txt file."
+            )
+
+        ttk.Label(card, text=why_title, style="Card.TLabel", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(0, 4))
+        why_lbl = ttk.Label(card, text=why_body, style="CardMuted.TLabel", font=("Segoe UI", 8), justify=tk.LEFT)
+        why_lbl.pack(anchor="w", fill=tk.X)
+        card.bind("<Configure>", lambda e: why_lbl.config(wraplength=max(300, e.width - 28)))
+
+        err_lf = ttk.LabelFrame(dlg, text=f"Technical Error Output ({task_type})", padding=8)
+        err_lf.pack(fill=tk.BOTH, expand=True, padx=12, pady=(4, 6))
+        err_txt = scrolledtext.ScrolledText(
+            err_lf,
+            height=6,
+            font=("Consolas", 8),
+            wrap=tk.WORD,
+            bg=THEME["console_bg"],
+            fg="#FF9999"
+        )
+        err_txt.pack(fill=tk.BOTH, expand=True)
+        err_txt.insert("1.0", error_summary)
+        err_txt.config(state=tk.DISABLED)
+
+        footer = ttk.Frame(dlg, padding=(12, 8))
+        footer.pack(fill=tk.X)
+        ttk.Button(
+            footer,
+            text="📖 Step-by-Step Cookies Guide",
+            style="Accent.TButton",
+            command=lambda: self.show_cookies_tutorial_dialog(parent=dlg)
+        ).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(
+            footer,
+            text="⚙ Open Auth & Network Settings",
+            style="Primary.TButton",
+            command=lambda: (dlg.destroy(), self.open_settings_dialog(initial_tab=1))
+        ).pack(side=tk.LEFT)
+        ttk.Button(footer, text="Close", command=dlg.destroy).pack(side=tk.RIGHT)
+
+    def show_cookies_tutorial_dialog(self, parent=None):
+        """Open the dedicated Step-by-Step Cookies & Login Setup Tutorial dialog."""
+        dlg = tk.Toplevel(parent or self.root)
+        dlg.title(f"Step-by-Step Cookies & Login Guide — {APP_NAME} v{APP_VERSION}")
+        dlg.geometry("790x590")
+        dlg.minsize(640, 440)
+        dlg.configure(bg=THEME["bg_app"])
+        dlg.transient(parent or self.root)
+        if parent is not None:
+            dlg.grab_set()
+
+        hdr = ttk.Frame(dlg, style="Header.TFrame", padding=(12, 8))
+        hdr.pack(fill=tk.X)
+        if self.header_logo_photo is not None:
+            ttk.Label(hdr, image=self.header_logo_photo, style="HeaderTitle.TLabel").pack(side=tk.LEFT, padx=(0, 10))
+        h_text = ttk.Frame(hdr, style="Header.TFrame")
+        h_text.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Label(
+            h_text,
+            text="Step-by-Step Cookies & Login Authentication Guide",
+            style="HeaderTitle.TLabel",
+            font=("Segoe UI", 11, "bold")
+        ).pack(anchor="w")
+        sub_lbl = ttk.Label(
+            h_text,
+            text="Learn why cookies are needed, why Chrome/Edge lock databases on Windows, and how to export cookies.txt safely.",
+            style="HeaderSub.TLabel",
+            font=("Segoe UI", 8),
+            justify=tk.LEFT
+        )
+        sub_lbl.pack(anchor="w", fill=tk.X, pady=(2, 0))
+        h_text.bind("<Configure>", lambda e: sub_lbl.config(wraplength=max(280, e.width - 12)))
+
+        body = ttk.Frame(dlg, padding=(12, 8))
+        body.pack(fill=tk.BOTH, expand=True)
+
+        guide_view = scrolledtext.ScrolledText(
+            body,
+            font=("Consolas", 9),
+            wrap=tk.WORD,
+            bg=THEME["console_bg"],
+            fg=THEME["console_fg"]
+        )
+        guide_view.pack(fill=tk.BOTH, expand=True)
+        guide_view.tag_config("section", foreground="#98CCD3", font=("Consolas", 9, "bold"))
+        guide_view.tag_config("step", foreground="#8CE99A", font=("Consolas", 9, "bold"))
+        guide_view.tag_config("important", foreground="#FFB86C", font=("Consolas", 9, "bold"))
+
+        for line in COOKIES_TUTORIAL_TEXT.splitlines(keepends=True):
+            stripped = line.strip()
+            if stripped.startswith("===") or stripped.startswith("---") or stripped.startswith("SECTION ") or stripped.startswith("WHY "):
+                guide_view.insert(tk.END, line, "section")
+            elif stripped.startswith("Step ") or stripped.startswith("Quick ") or stripped.startswith("Method "):
+                guide_view.insert(tk.END, line, "step")
+            elif any(k in stripped for k in ("IMPORTANT:", "SAFETY RULES", "NEVER ", "ERROR:")):
+                guide_view.insert(tk.END, line, "important")
+            else:
+                guide_view.insert(tk.END, line)
+        guide_view.config(state=tk.DISABLED)
+
+        def go_to_auth_settings():
+            if parent is not None and getattr(parent, "_is_settings_dialog", False):
+                dlg.destroy()
+                if hasattr(parent, "_settings_notebook"):
+                    parent._settings_notebook.select(1)
+                parent.focus_force()
+            else:
+                dlg.destroy()
+                if parent is not None and getattr(parent, "_is_auth_error_dialog", False):
+                    parent.destroy()
+                self.open_settings_dialog(initial_tab=1)
+
+        footer = ttk.Frame(dlg, padding=(12, 8))
+        footer.pack(fill=tk.X)
+        ttk.Button(
+            footer,
+            text="⚙ Open Auth & Network Settings",
+            style="Accent.TButton",
+            command=go_to_auth_settings
+        ).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(
+            footer,
+            text="Open HOW_TO_USE.txt in Notepad",
+            command=lambda: self.open_tutorial_file(parent=dlg)
+        ).pack(side=tk.LEFT)
+        ttk.Button(footer, text="Close", style="Primary.TButton", command=dlg.destroy).pack(side=tk.RIGHT)
+
+    def prompt_existing_file_dialog(self, existing_file, dup_idx, dup_preview, decision_holder, decision_event):
+        """Show a thread-blocking modal prompt asking the user to Overwrite, Duplicate, or Cancel."""
+        dlg = tk.Toplevel(self.root)
+        dlg.title(f"File Already Exists — {APP_NAME} v{APP_VERSION}")
+        dlg.geometry("630x360")
+        dlg.minsize(540, 310)
+        dlg.configure(bg=THEME["bg_app"])
+        dlg.transient(self.root)
+        dlg.grab_set()
+
+        hdr = ttk.Frame(dlg, style="Header.TFrame", padding=(14, 10))
+        hdr.pack(fill=tk.X)
+        ttk.Label(
+            hdr,
+            text="⚠ File Already Downloaded",
+            style="HeaderTitle.TLabel",
+            font=("Segoe UI", 11, "bold")
+        ).pack(anchor="w")
+        ttk.Label(
+            hdr,
+            text="A matching media file already exists in your destination folder.",
+            style="HeaderSub.TLabel",
+            font=("Segoe UI", 8)
+        ).pack(anchor="w", pady=(2, 0))
+
+        card = ttk.Frame(dlg, style="Card.TFrame", padding=14)
+        card.pack(fill=tk.BOTH, expand=True, padx=12, pady=(10, 6))
+
+        fname = os.path.basename(existing_file)
+        folder = os.path.dirname(existing_file)
+        dup_name = os.path.basename(dup_preview)
+        try:
+            st = os.stat(existing_file)
+            size_mb = st.st_size / (1024 * 1024)
+            mtime = datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+            meta_str = f"{size_mb:.2f} MB  •  Modified {mtime}"
+        except Exception:
+            meta_str = "Existing local file"
+
+        ttk.Label(card, text="Existing File:", style="CardMuted.TLabel", font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        fname_lbl = ttk.Label(card, text=fname, style="Card.TLabel", font=("Segoe UI", 10, "bold"), justify=tk.LEFT)
+        fname_lbl.pack(anchor="w", fill=tk.X, pady=(2, 2))
+        ttk.Label(card, text=meta_str, style="CardMuted.TLabel", font=("Segoe UI", 8)).pack(anchor="w")
+        folder_lbl = ttk.Label(card, text=f"Folder: {folder}", style="CardMuted.TLabel", font=("Segoe UI", 8), justify=tk.LEFT)
+        folder_lbl.pack(anchor="w", fill=tk.X, pady=(2, 10))
+
+        hint_text = (
+            f"Choose how you want to proceed:\n"
+            f"  • Overwrite File: Replaces '{fname}' with a fresh download.\n"
+            f"  • Duplicate ({dup_idx}): Keeps the existing file and saves as '{dup_name}'.\n"
+            f"  • Cancel: Stops now and leaves the existing file untouched."
+        )
+        hint_lbl = ttk.Label(card, text=hint_text, style="Card.TLabel", font=("Segoe UI", 8), justify=tk.LEFT)
+        hint_lbl.pack(anchor="w", fill=tk.X)
+
+        card.bind(
+            "<Configure>",
+            lambda e: (
+                fname_lbl.config(wraplength=max(300, e.width - 32)),
+                folder_lbl.config(wraplength=max(300, e.width - 32)),
+                hint_lbl.config(wraplength=max(300, e.width - 32)),
+            )
+        )
+
+        def finish_choice(choice_val):
+            decision_holder["choice"] = choice_val
+            try:
+                dlg.destroy()
+            finally:
+                decision_event.set()
+
+        footer = ttk.Frame(dlg, padding=(12, 8))
+        footer.pack(fill=tk.X)
+        ttk.Button(
+            footer,
+            text="↻ Overwrite File",
+            style="Danger.TButton",
+            command=lambda: finish_choice("overwrite")
+        ).pack(side=tk.LEFT, padx=(0, 8))
+        ttk.Button(
+            footer,
+            text=f"➕ Duplicate ({dup_idx})",
+            style="Primary.TButton",
+            command=lambda: finish_choice("duplicate")
+        ).pack(side=tk.LEFT)
+        ttk.Button(
+            footer,
+            text="Cancel",
+            command=lambda: finish_choice("cancel")
+        ).pack(side=tk.RIGHT)
+
+        dlg.bind("<Escape>", lambda e: finish_choice("cancel"))
+        dlg.protocol("WM_DELETE_WINDOW", lambda: finish_choice("cancel"))
+
+    def handle_task_finished(self, task_type, returncode, fatal_lines, error_lines, warning_lines, task_meta=None):
         """Classify task completion into Fatal Error, Simple Error, Warning, or Clean Success."""
+        self.active_download_url = ""
         self.set_running_state(False)
         self.update_dependency_banner()
+
+        task_norm_url = ""
+        if isinstance(task_meta, dict):
+            task_norm_url = task_meta.get("url", "") or ""
 
         if self.cancel_requested:
             self.status_var.set("Cancelled by user.")
             self.append_log("\n--- Cancelled by User ---\n", "warning")
+            self.update_url_session_indicator()
             return
 
         if fatal_lines:
+            if task_type == "download" and task_norm_url:
+                if self.session_url_history.get(task_norm_url, {}).get("status") != "downloaded":
+                    self.session_url_history[task_norm_url] = {"status": "failed", "count": 0, "last_file": ""}
+            self.update_url_session_indicator()
             self.status_var.set("FATAL ERROR: Binary execution failed!")
             self.append_log("\n--- FATAL ERROR: Process Could Not Run ---\n", "fatal")
             messagebox.showerror(
@@ -2108,23 +3048,21 @@ class DownloaderApp:
             return
 
         if returncode != 0:
+            if task_type == "download" and task_norm_url:
+                if self.session_url_history.get(task_norm_url, {}).get("status") != "downloaded":
+                    self.session_url_history[task_norm_url] = {"status": "failed", "count": 0, "last_file": ""}
+            self.update_url_session_indicator()
             self.status_var.set(f"Error (Exit Code: {returncode}) — Check message or log.")
             self.append_log(f"\n--- Process Exited with Error (Exit Code: {returncode}) ---\n", "error")
             summary = "\n\n".join(error_lines[:4]) if error_lines else (
                 f"Operation exited with code {returncode}.\nPlease check the verbose log for details."
             )
             joined_err = "\n".join(error_lines).lower()
-            if any(k in joined_err for k in ("could not copy chrome cookie", "dpapi", "failed to decrypt", "cookie database")):
-                summary += (
-                    "\n\nTip: Chrome/Edge on Windows may lock or encrypt cookies while open. "
-                    "Close the browser completely, try Firefox, or export a cookies.txt file in Settings -> Auth & Network."
-                )
-            elif any(k in joined_err for k in ("could not authenticate", "nsfw", "age-restricted", "protected", "sign in", "log in", "twitter", "x.com", "guest token")):
-                summary += (
-                    "\n\nTip: Twitter/X and login-gated videos often require authentication. "
-                    "Select your logged-in browser or cookies.txt in Settings -> Auth & Network."
-                )
-            elif any(k in joined_err for k in ("timed out", "googlevideo.com", "connectionreseterror", "incompleteread")):
+            is_auth_err, is_cookie_lock = self.is_auth_or_cookie_error(joined_err)
+            if is_auth_err:
+                self.show_auth_error_dialog(task_type, summary, is_cookie_lock=is_cookie_lock)
+                return
+            if any(k in joined_err for k in ("timed out", "googlevideo.com", "connectionreseterror", "incompleteread")):
                 summary += (
                     "\n\nTip: Connection to the media CDN timed out repeatedly. "
                     "Open Settings -> Auth & Network and switch Network / CDN to 'YouTube Anti-Stall (IPv4 + HLS m3u8 + 4x Frag)'."
@@ -2134,6 +3072,15 @@ class DownloaderApp:
                 f"The {task_type} could not be completed due to an error:\n\n{summary}"
             )
             return
+
+        if task_type == "download" and task_norm_url:
+            prev_cnt = int(self.session_url_history.get(task_norm_url, {}).get("count", 0))
+            self.session_url_history[task_norm_url] = {
+                "status": "downloaded",
+                "count": prev_cnt + 1,
+                "last_file": "",
+            }
+        self.update_url_session_indicator()
 
         self.progress_var.set(100.0)
         self.pct_var.set("100.0%")
@@ -2160,15 +3107,16 @@ class DownloaderApp:
                 self.status_var.set("Download & post-processing completed successfully!")
                 self.append_log("\n--- Finished Successfully (Exit Code: 0) ---\n", "success")
 
-    def open_settings_dialog(self):
+    def open_settings_dialog(self, initial_tab=0):
         """Open the dedicated 3-tab Settings modal window (Output & Media, Auth & Network, Advanced & Config)."""
         dlg = tk.Toplevel(self.root)
         dlg.title(f"Settings — {APP_NAME} v{APP_VERSION}")
-        dlg.geometry("760x530")
-        dlg.minsize(660, 460)
+        dlg.geometry("760x555")
+        dlg.minsize(660, 480)
         dlg.configure(bg=THEME["bg_app"])
         dlg.transient(self.root)
         dlg.grab_set()
+        dlg._is_settings_dialog = True
 
         # Header
         hdr = ttk.Frame(dlg, style="Header.TFrame", padding=(14, 10))
@@ -2188,6 +3136,7 @@ class DownloaderApp:
 
         notebook = ttk.Notebook(dlg)
         notebook.pack(fill=tk.BOTH, expand=True, padx=12, pady=(10, 6))
+        dlg._settings_notebook = notebook
 
         # --- TAB 1: Output & Media ---
         tab_media = ttk.Frame(notebook, padding=12)
@@ -2278,6 +3227,15 @@ class DownloaderApp:
         )
         cook_tip.pack(anchor="w", fill=tk.X, pady=(6, 0))
         cook_lf.bind("<Configure>", lambda e: cook_tip.config(wraplength=max(260, e.width - 24)))
+
+        cook_help_row = ttk.Frame(cook_lf)
+        cook_help_row.pack(fill=tk.X, pady=(6, 0))
+        ttk.Button(
+            cook_help_row,
+            text="📖 Step-by-Step Cookies & Login Tutorial...",
+            style="Accent.TButton",
+            command=lambda: self.show_cookies_tutorial_dialog(parent=dlg)
+        ).pack(side=tk.LEFT)
 
         net_lf = ttk.LabelFrame(tab_net, text="Network / CDN Timeout Mitigation", padding=10)
         net_lf.pack(fill=tk.X)
@@ -2382,14 +3340,16 @@ class DownloaderApp:
 
         ttk.Button(footer, text="Reset Defaults", command=reset_all_defaults).pack(side=tk.LEFT)
         ttk.Button(footer, text="Save & Close", style="Primary.TButton", command=save_and_close).pack(side=tk.RIGHT)
+        if isinstance(initial_tab, int) and 0 <= initial_tab < 3:
+            notebook.select(initial_tab)
         dlg.protocol("WM_DELETE_WINDOW", save_and_close)
 
     def show_about_dialog(self):
         """Display the dedicated About page with creator credits and upstream dependencies."""
         dlg = tk.Toplevel(self.root)
         dlg.title(f"About — {APP_NAME} v{APP_VERSION}")
-        dlg.geometry("680x550")
-        dlg.minsize(600, 480)
+        dlg.geometry("740x550")
+        dlg.minsize(710, 490)
         dlg.configure(bg=THEME["bg_app"])
         dlg.transient(self.root)
 
